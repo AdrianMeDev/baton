@@ -30,8 +30,12 @@ class Report:
     blockers: tuple[str, ...]
 
 
-def milestone_report(repo: Path, text: str) -> Report:
-    """Resolve completed steps and bind recorded reviews to exact commit trees."""
+def milestone_report(repo: Path, text: str, notes_repo: Path | None = None) -> Report:
+    """Resolve completed steps and bind recorded reviews to exact commit trees.
+
+    Notes are read from ``notes_repo`` (default ``repo``): the local, untracked
+    ``.agent/notes.md`` lives in the checkout the user works in, not in a worktree.
+    """
     plan: Plan = parse_plan(text)
     if any(s.status in UNFINISHED for s in plan.steps):
         raise PlanError("Complete or skip every step before publishing")
@@ -115,14 +119,14 @@ def milestone_report(repo: Path, text: str) -> Report:
             f"  - was: {repair.old}",
             f"  - now: {repair.new}",
         ]
-    open_items += [f"Notes {entry}" for entry in _notes_since(repo, plan.created)]
+    open_items += [f"Notes {entry}" for entry in _notes_since(notes_repo or repo, plan.created)]
     open_items += [f"Merge blocker: {b}" for b in blockers]
     lines = ["## Summary", goal[1].strip() if goal else plan.title, "", *summary, ""]
     lines += ["## Testing"]
     lines += [
         f"- `{c}` \u2192 " + ("passed" if ok else "unknown or failed") for c, ok in commands.items()
     ]
-    lines += ["- Manual checks still to do: none", "", "## Review"]
+    lines += ["", "## Review"]
     if reviewers:
         lines.append("Independent reviewer: " + ", ".join(dict.fromkeys(reviewers)))
     lines += ["| Step | critical | warning | informational |", "|---|---|---|---|", *rows]
@@ -172,6 +176,7 @@ def run_pr(
 
     out = out or sys.stdout
     url = None
+    notes_repo = repo
     try:
         plan = parse_plan(_plan_file(repo).read_text(encoding="utf-8"))
         branch = milestone_branch(plan)
@@ -188,7 +193,7 @@ def run_pr(
             raise PlanError("Plan Branch must name the starting base branch")
         if dirty_paths(repo):
             raise PlanError("Commit or discard milestone changes before publishing")
-        report = milestone_report(repo, text)
+        report = milestone_report(repo, text, notes_repo)
         revision = head(repo, short=False)
         target = origin_repository(repo)
         # Inspect an existing merged PR before pushing: reruns must recognize it.

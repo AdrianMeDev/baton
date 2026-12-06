@@ -178,3 +178,21 @@ def test_open_lists_risk_high_and_notes_since_created(tmp_path):
     assert "new entry" in open_part
     assert "old entry" not in open_part
     assert "skipped" in open_part
+
+
+def test_notes_are_read_from_the_given_notes_repo(tmp_path):
+    main = tmp_path / "main"
+    notes = main / ".agent" / "notes.md"
+    notes.parent.mkdir(parents=True)
+    notes.write_text("## 2026-11-19 main checkout entry\n- **Finding:** x\n")
+    work = tmp_path / "work"
+    work.mkdir()
+    report = milestone_report(work, _finished(work), notes_repo=main)
+
+    assert "main checkout entry" in report.body.split("## Open")[1]
+
+
+def test_testing_section_does_not_claim_manual_checks_are_none(tmp_path):
+    report = milestone_report(tmp_path, _finished(tmp_path))
+
+    assert "Manual checks" not in report.body
