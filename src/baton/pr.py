@@ -30,6 +30,17 @@ class Report:
     blockers: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class _Collected:
+    intro: str
+    summary: list[str]
+    commands: dict[str, bool]
+    rows: list[str]
+    findings: list[str]
+    reviewers: list[str]
+    open_items: list[str]
+
+
 def milestone_report(repo: Path, text: str, notes_repo: Path | None = None) -> Report:
     """Resolve completed steps and bind recorded reviews to exact commit trees.
 
@@ -121,19 +132,34 @@ def milestone_report(repo: Path, text: str, notes_repo: Path | None = None) -> R
         ]
     open_items += [f"Notes {entry}" for entry in _notes_since(notes_repo or repo, plan.created)]
     open_items += [f"Merge blocker: {b}" for b in blockers]
-    lines = ["## Summary", goal[1].strip() if goal else plan.title, "", *summary, ""]
+    collected = _Collected(
+        intro=goal[1].strip() if goal else plan.title,
+        summary=summary,
+        commands=commands,
+        rows=rows,
+        findings=findings_out,
+        reviewers=reviewers,
+        open_items=open_items,
+    )
+    return Report(plan.title, _render_body(collected), tuple(blockers))
+
+
+def _render_body(c: _Collected) -> str:
+    """Lay out the collected evidence in the PR-FORMAT sections."""
+    lines = ["## Summary", c.intro, "", *c.summary, ""]
     lines += ["## Testing"]
     lines += [
-        f"- `{c}` \u2192 " + ("passed" if ok else "unknown or failed") for c, ok in commands.items()
+        f"- `{cmd}` \u2192 " + ("passed" if ok else "unknown or failed")
+        for cmd, ok in c.commands.items()
     ]
     lines += ["", "## Review"]
-    if reviewers:
-        lines.append("Independent reviewer: " + ", ".join(dict.fromkeys(reviewers)))
-    lines += ["| Step | critical | warning | informational |", "|---|---|---|---|", *rows]
-    lines += ["", *findings_out] if findings_out else []
+    if c.reviewers:
+        lines.append("Independent reviewer: " + ", ".join(dict.fromkeys(c.reviewers)))
+    lines += ["| Step | critical | warning | informational |", "|---|---|---|---|", *c.rows]
+    lines += ["", *c.findings] if c.findings else []
     lines += ["", "## Open"]
-    lines += [x if x.startswith("  ") else f"- {x}" for x in open_items] or ["- none"]
-    return Report(plan.title, "\n".join(lines) + "\n", tuple(blockers))
+    lines += [x if x.startswith("  ") else f"- {x}" for x in c.open_items] or ["- none"]
+    return "\n".join(lines) + "\n"
 
 
 def _notes_since(repo: Path, created: str | None) -> list[str]:
