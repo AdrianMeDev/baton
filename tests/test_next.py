@@ -2415,3 +2415,24 @@ def test_agent_plan_wins_over_legacy_when_both_exist(repo, git_identity) -> None
     assert code == EXIT_OK, out
     assert "from-new" in adapter.prompts[0]
     assert "[ ] feat: first" in (repo / ".agent-plan.md").read_text()
+
+
+@pytest.mark.parametrize(("marker", "word"), [("[c]", "coach"), ("[!]", "failed")])
+def test_coach_or_blocked_step_stops_without_changes(repo: Path, marker: str, word: str) -> None:
+    write_plan(repo, s1=marker)
+    before = (repo / ".agent-plan.md").read_text(encoding="utf-8")
+    adapter = FakeAdapter(action=edit)
+    code, out = run(repo, adapter)
+    assert code == EXIT_STOPPED
+    assert adapter.prompts == [] and not (repo / "new.txt").exists()
+    assert (repo / ".agent-plan.md").read_text(encoding="utf-8") == before
+    assert word in out and sum(line.startswith("Next:") for line in out.splitlines()) == 1
+
+
+def test_dry_run_reports_a_coach_step(repo: Path) -> None:
+    from baton.next import _dry_run
+
+    write_plan(repo, s1="[c]")
+    out = io.StringIO()
+    assert _dry_run(repo, None, out) == EXIT_STOPPED  # type: ignore[arg-type]
+    assert "[c]" in out.getvalue()

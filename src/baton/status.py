@@ -24,7 +24,14 @@ from baton.plan import (
 from baton.roadmap import RoadmapError, find_roadmap, load_roadmap
 from baton.worktree import find_worktree
 
-SYMBOLS = {"open": "[ ]", "pending": "[~]", "done": "[x]", "skipped": "[-]"}
+SYMBOLS = {
+    "open": "[ ]",
+    "pending": "[~]",
+    "done": "[x]",
+    "skipped": "[-]",
+    "coach": "[c]",
+    "blocked": "[!]",
+}
 
 
 def _milestone_line(plan: Plan, root: Path) -> str:

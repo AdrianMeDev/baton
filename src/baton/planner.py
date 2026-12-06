@@ -33,7 +33,15 @@ from baton.next import (
     EXIT_ROADMAP_PROBLEM,
     EXIT_STOPPED,
 )
-from baton.plan import PLAN_FILE, PLAN_PATHS, MilestoneRef, PlanError, Tracking, parse_plan
+from baton.plan import (
+    PLAN_FILE,
+    PLAN_PATHS,
+    UNFINISHED,
+    MilestoneRef,
+    PlanError,
+    Tracking,
+    parse_plan,
+)
 from baton.plan_check import PlanHeader, assemble_plan, validate_plan
 from baton.prompt import plan_prompt, plan_retry_prompt, roadmap_problem
 from baton.roadmap import (
@@ -90,7 +98,7 @@ def _check_existing_plan(repo: Path) -> None:
             plan = parse_plan(path.read_text(encoding="utf-8"))
         except PlanError as exc:
             raise _Stop(EXIT_STOPPED, f"{rel} exists but does not parse ({exc}).") from exc
-        if any(s.status in ("open", "pending") for s in plan.steps):
+        if any(s.status in UNFINISHED for s in plan.steps):
             raise _Stop(
                 EXIT_STOPPED, f"{rel} still has open or pending steps. Finish or delete it first."
             )

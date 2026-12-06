@@ -242,3 +242,11 @@ def test_plan_in_agent_dir_is_shown(repo: Path) -> None:
     code, out = status(repo)
     assert code == 0
     assert "Demo" in out
+
+
+def test_coach_and_blocked_steps_are_shown(repo: Path) -> None:
+    text = PLAN.replace("{marker}", "[c]").replace("### 3. [ ]", "### 3. [!]")
+    (repo / ".agent-plan.md").write_text(text)
+    code, out = status(repo)
+    assert code == 0
+    assert "[c] 2/3 feat: second (S)" in out and "[!] 3/3 feat: third" in out

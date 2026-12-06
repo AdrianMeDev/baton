@@ -46,7 +46,16 @@ from baton.next import (
     run_next_command,
 )
 from baton.notify import notify
-from baton.plan import Plan, PlanError, Step, find_plan, parse_plan, plan_name
+from baton.plan import (
+    UNFINISHED,
+    Plan,
+    PlanError,
+    Step,
+    find_plan,
+    hand_back_text,
+    parse_plan,
+    plan_name,
+)
 from baton.planner import run_plan_command
 from baton.pr import run_pr
 from baton.roadmap import (
@@ -157,11 +166,11 @@ def _read_plan(repo: Path) -> Plan | None:
 
 def _unfinished(plan: Plan) -> Step | None:
     """The first step that is still open or waiting for its commit to be confirmed."""
-    return next((s for s in plan.steps if s.status in ("open", "pending")), None)
+    return next((s for s in plan.steps if s.status in UNFINISHED), None)
 
 
 def _is_open(plan: Plan | None) -> bool:
-    return plan is not None and any(s.status in ("open", "pending") for s in plan.steps)
+    return plan is not None and any(s.status in UNFINISHED for s in plan.steps)
 
 
 def run_milestone(
@@ -210,6 +219,13 @@ def run_milestone(
             step = _unfinished(plan)
             if step is None:
                 break
+            if step.status in ("coach", "blocked"):
+                text = hand_back_text(step)
+                return stop(
+                    text.splitlines()[0].rstrip("."),
+                    milestone,
+                    next_action=text.splitlines()[-1].removeprefix("Next: "),
+                )
             if stop_requested():
                 return stop("stop requested", milestone, "recoverable")
             if (reason := budget.exceeded(hooks.now())) is not None:

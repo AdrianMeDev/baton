@@ -98,3 +98,9 @@ def test_report_without_repairs_has_no_repair_section(tmp_path):
     report = milestone_report(tmp_path, _finished(tmp_path, ["2026-11-19: step 1 note"]))
 
     assert "Plan repairs" not in report.body
+
+
+@pytest.mark.parametrize("marker", ["[c]", "[!]"])
+def test_coach_and_blocked_steps_block_publication(tmp_path, marker):
+    with pytest.raises(PlanError, match="Complete"):
+        milestone_report(tmp_path, PLAN.format(s1=marker, verify="true"))

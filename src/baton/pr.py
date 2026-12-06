@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from baton.git import _git
-from baton.plan import NO_PLAN, Plan, PlanError, find_plan, parse_plan
+from baton.plan import NO_PLAN, UNFINISHED, Plan, PlanError, find_plan, parse_plan
 from baton.repair import parse_repair_log
 
 
@@ -23,7 +23,7 @@ class Report:
 def milestone_report(repo: Path, text: str) -> Report:
     """Resolve completed steps and bind recorded reviews to exact commit trees."""
     plan: Plan = parse_plan(text)
-    if any(s.status in ("open", "pending") for s in plan.steps):
+    if any(s.status in UNFINISHED for s in plan.steps):
         raise PlanError("Complete or skip every step before publishing")
     if not plan.base:
         raise PlanError("Plan requires a Base commit")

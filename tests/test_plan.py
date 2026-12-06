@@ -8,6 +8,7 @@ from baton.plan import (
     append_log,
     find_plan,
     first_open_step,
+    hand_back_step,
     load_plan,
     parse_milestone,
     parse_plan,
@@ -291,3 +292,50 @@ def test_find_plan_falls_back_to_legacy_file(tmp_path):
 
 def test_find_plan_without_plan_is_none(tmp_path):
     assert find_plan(tmp_path) is None
+
+
+COACH_BLOCKED = """# Plan: Demo
+Created: 2026-12-06 · Branch: main · Base: abc1234
+Milestone: none
+
+## Steps
+
+### 1. [x] – abc1234 feat: first
+- **Why:** w
+
+### 2. [c] feat: coached
+- **Why:** w
+
+### 3. [!] feat: failed
+- **Why:** w
+
+### 4. [ ] feat: last
+- **Why:** w
+"""
+
+
+def test_coach_and_blocked_markers_parse():
+    plan = parse_plan(COACH_BLOCKED)
+    assert [s.status for s in plan.steps] == ["done", "coach", "blocked", "open"]
+    assert [s.message for s in plan.steps[1:3]] == ["feat: coached", "feat: failed"]
+    assert hand_back_step(plan) is plan.steps[1]
+
+
+def test_hand_back_step_only_before_the_next_open_step():
+    plan = parse_plan(COACH_BLOCKED.replace("[ ] feat: last", "[x] – def5678 feat: last"))
+    assert hand_back_step(plan).number == 2
+    after = (
+        COACH_BLOCKED.replace("[c]", "[x] – a1")
+        .replace("[!]", "[ ]")
+        .replace("### 4. [ ]", "### 4. [!]")
+    )
+    assert hand_back_step(parse_plan(after)) is None  # open step 3 comes first
+
+
+@pytest.mark.parametrize("number", [2, 3])
+def test_baton_never_writes_coach_or_blocked(number):
+    for status in ("open", "pending", "done", "skipped"):
+        with pytest.raises(PlanError, match="cannot change status"):
+            set_step_status(COACH_BLOCKED, number, status, "abc1234")
+    with pytest.raises(PlanError, match="cannot change status"):
+        set_step_status(COACH_BLOCKED, 4, "coach")

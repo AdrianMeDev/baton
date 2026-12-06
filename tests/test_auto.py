@@ -839,3 +839,20 @@ def test_auto_lock_is_released_after_an_exception(loop):
         loop.auto()
     with AutoStore().run_lock(loop.repo):
         pass
+
+
+@pytest.mark.parametrize(("marker", "word"), [("[c]", "coach"), ("[!]", "failed")])
+def test_coach_or_blocked_step_is_a_needs_human_stop(world, marker, word):
+    from baton.runs import RunStore
+
+    world.write_plan(s1="[x] – abc1234", s2=marker)
+    before = world.plan_path.read_text()
+    result = world.run()
+    assert result.outcome == "stopped" and result.kind == "needs-human"
+    assert "Step 2" in result.reason and word in result.reason and result.next
+    assert world.next_calls == [] and world.pr_calls == []
+    assert world.plan_path.read_text() == before
+    lines = world.out.getvalue().splitlines()
+    assert [ln for ln in lines if ln.startswith("Next:")] == [f"Next: {result.next} (needs-human)"]
+    stops = [r for r in RunStore().path.read_text().splitlines() if '"event": "stop"' in r]
+    assert len(stops) == 1 and "needs-human" in stops[0]

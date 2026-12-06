@@ -50,6 +50,8 @@ from baton.plan import (
     changed_paths,
     find_plan,
     first_open_step,
+    hand_back_step,
+    hand_back_text,
     parse_plan,
     save_plan,
     set_step_status,
@@ -516,6 +518,10 @@ def _run_next(
         if gate.state in ("committed", "overridden"):
             plan = parse_plan(plan_path.read_text(encoding="utf-8"))
 
+        held = hand_back_step(plan)
+        if held is not None:
+            say(out, hand_back_text(held))
+            return EXIT_STOPPED
         step = first_open_step(plan)
         if step is None:
             say(out, "No open steps left in the plan.")
@@ -812,6 +818,10 @@ def _dry_run(
     if gate.state == "committed":
         text = apply_gate(text, gate, datetime.date.today().isoformat())
         plan = parse_plan(text)
+    held = hand_back_step(plan)
+    if held is not None:
+        say(out, hand_back_text(held))
+        return EXIT_STOPPED
     step = first_open_step(plan)
     if step is None:
         say(out, "No open steps left in the plan.")
