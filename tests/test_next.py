@@ -2263,6 +2263,22 @@ def test_failing_baseline_stops_before_the_agent(repo: Path) -> None:
     assert f"baseline failed at {head(repo)}" in plan_of(repo).log[-1]
 
 
+def test_failing_baseline_on_a_step_commit_blames_that_step(repo: Path) -> None:
+    path = repo / ".agent-plan.md"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(
+        text.replace("[ ] feat: first", f"[x] – {head(repo)} feat: first"), encoding="utf-8"
+    )
+    with_baseline(repo, "echo red-base; exit 1")
+    adapter = FakeAdapter(action=edit)
+    code, out = run(repo, adapter)
+    assert code == EXIT_BASE_FAILING
+    assert adapter.prompts == []
+    assert "Caused by step 1" in out and "Fix it on this branch" in out
+    assert "base branch" not in out
+    assert "caused by step 1" in plan_of(repo).log[-1]
+
+
 def test_green_baseline_is_cached_per_head(repo: Path) -> None:
     marker = repo.parent / f"{repo.name}-runs"
     with_baseline(repo, f"echo x >> {marker}")

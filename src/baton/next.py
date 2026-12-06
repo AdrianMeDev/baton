@@ -250,6 +250,11 @@ def _enter_branch(repo: Path, plan: Plan, out: TextIO) -> bool:
     return True
 
 
+def _same_commit(a: str, b: str) -> bool:
+    """Whether two possibly abbreviated hashes name the same commit."""
+    return a.startswith(b) or b.startswith(a)
+
+
 def _check_baseline(
     repo: Path, plan: Plan, plan_path: Path, timeout: float, out: TextIO, date: str
 ) -> int | None:
@@ -272,8 +277,17 @@ def _check_baseline(
         return None
     say(out, f"Base already failing at {at} ({_verify_failure(result)}): {result.command}")
     say(out, result.output_tail)
-    say(out, "Not caused by this step. Fix it on the base branch, then fast-forward this branch.")
-    _log(plan_path, f"baseline failed at {at} ({_verify_failure(result)})", date)
+    culprit = next((s for s in plan.steps if s.commit and _same_commit(s.commit, at)), None)
+    if culprit:
+        say(out, f"Caused by step {culprit.number} ({at}). Fix it on this branch.")
+        blame = f", caused by step {culprit.number}"
+    else:
+        say(
+            out,
+            "Not caused by this step. Fix it on the base branch, then fast-forward this branch.",
+        )
+        blame = ""
+    _log(plan_path, f"baseline failed at {at} ({_verify_failure(result)}){blame}", date)
     return EXIT_BASE_FAILING
 
 
