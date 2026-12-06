@@ -189,7 +189,7 @@ def test_existing_open_plan_stops(repo: Path, rel: str):
     planner = FakePlanner(VALID)
     code, out = plan_in(repo, planner)
     assert code == EXIT_STOPPED
-    assert f"{rel} still has open or pending steps" in out
+    assert f"{rel} still has unfinished steps" in out
     assert planner.prompts == []
 
 

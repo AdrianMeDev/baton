@@ -12,7 +12,7 @@ from baton.gate import GateResult, check_gate
 from baton.git import GitError
 from baton.limits import LimitStateError, LimitStore
 from baton.plan import (
-    NO_PLAN,
+    PLAN_FILE,
     Plan,
     PlanError,
     Step,
@@ -91,7 +91,7 @@ def _plan_status(root: Path, out: TextIO | None = None) -> int:
     out = sys.stdout if out is None else out
     path = find_plan(root)
     if path is None:
-        print(f"No {NO_PLAN} in {root}. Create one with /plan-commits.", file=out)
+        print(f"No {PLAN_FILE} in {root}. Create one with /plan-commits.", file=out)
         return 0
     try:
         plan = load_plan(path)

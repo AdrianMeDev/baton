@@ -42,7 +42,7 @@ from baton.git import push as git_push
 from baton.limits import LimitStateError, LimitStore
 from baton.milestone import sync_milestone
 from baton.plan import (
-    NO_PLAN,
+    PLAN_FILE,
     Plan,
     PlanError,
     Step,
@@ -466,7 +466,7 @@ def _with_worktree(repo: Path, enabled: bool, out: TextIO, run: Callable[[Path],
         if plan_path is None:
             if not enabled:
                 return run(repo)
-            say(out, f"No {NO_PLAN} in {repo}. Create one with `/plan-commits <task>`.")
+            say(out, f"No {PLAN_FILE} in {repo}. Create one with `/plan-commits <task>`.")
             return EXIT_STOPPED
         plan = parse_plan(plan_path.read_text(encoding="utf-8"))
         if enabled:
@@ -515,7 +515,7 @@ def _run_next(
     plan_path = find_plan(repo)
     try:
         if plan_path is None:
-            say(out, f"No {NO_PLAN} in {repo}. Create one with `/plan-commits <task>`.")
+            say(out, f"No {PLAN_FILE} in {repo}. Create one with `/plan-commits <task>`.")
             return EXIT_STOPPED
         plan = parse_plan(plan_path.read_text(encoding="utf-8"))
 
@@ -828,7 +828,7 @@ def _dry_run(
     """Print the prompt and argv for the first open step; change nothing."""
     plan_path = find_plan(repo)
     if plan_path is None:
-        say(out, f"No {NO_PLAN} in {repo}. Create one with `/plan-commits <task>`.")
+        say(out, f"No {PLAN_FILE} in {repo}. Create one with `/plan-commits <task>`.")
         return EXIT_STOPPED
     text = plan_path.read_text(encoding="utf-8")
     plan = parse_plan(text)

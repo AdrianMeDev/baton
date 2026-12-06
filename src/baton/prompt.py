@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from baton.audit import AuditFinding
-from baton.plan import Plan, Step, Tracking
+from baton.plan import ADR_DIR, AGENT_DIR, GLOSSARY_FILE, Plan, Step, Tracking
 from baton.review import Finding
 from baton.roadmap import (
     DEFAULT_ANSWER,
@@ -74,9 +74,9 @@ def _context_rule(root: Path | None) -> str:
     if root is None:
         return ""
     found = []
-    if (root / ".agent" / "GLOSSARY.md").is_file():
+    if (root / AGENT_DIR / GLOSSARY_FILE).is_file():
         found.append("`.agent/GLOSSARY.md` (use its terms in code and names)")
-    adr = root / ".agent" / "adr"
+    adr = root / AGENT_DIR / ADR_DIR
     if adr.is_dir() and any(adr.iterdir()):
         found.append("the decisions in `.agent/adr/` (do not contradict them)")
     if not found:

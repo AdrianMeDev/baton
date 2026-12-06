@@ -100,7 +100,7 @@ def _check_existing_plan(repo: Path) -> None:
             raise _Stop(EXIT_STOPPED, f"{rel} exists but does not parse ({exc}).") from exc
         if any(s.status in UNFINISHED for s in plan.steps):
             raise _Stop(
-                EXIT_STOPPED, f"{rel} still has open or pending steps. Finish or delete it first."
+                EXIT_STOPPED, f"{rel} still has unfinished steps. Finish or delete it first."
             )
 
 

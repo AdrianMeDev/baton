@@ -15,7 +15,10 @@ Tracking = Literal["tracked", "local", "none"]
 PLAN_FILENAME = ".agent-plan.md"
 PLAN_PATHS = (".agent/plan.md", PLAN_FILENAME)
 PLAN_FILE = PLAN_PATHS[0]  # where baton writes new plans
-NO_PLAN = PLAN_FILE  # named in "no plan" messages
+AGENT_DIR = ".agent"  # local agent workspace
+NOTES_FILE = "notes.md"
+GLOSSARY_FILE = "GLOSSARY.md"
+ADR_DIR = "adr"
 
 
 def find_plan(root: Path) -> Path | None:
@@ -24,9 +27,9 @@ def find_plan(root: Path) -> Path | None:
 
 
 def plan_name(root: Path) -> str:
-    """Relative path of the plan file in ``root`` for messages (``NO_PLAN`` if there is none)."""
+    """Relative path of the plan file in ``root`` for messages (``PLAN_FILE`` if there is none)."""
     path = find_plan(root)
-    return path.relative_to(root).as_posix() if path is not None else NO_PLAN
+    return path.relative_to(root).as_posix() if path is not None else PLAN_FILE
 
 
 MARKERS: dict[str, Status] = {" ": "open", "~": "pending", "x": "done", "-": "skipped"}

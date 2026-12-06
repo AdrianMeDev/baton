@@ -9,7 +9,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from baton.git import _git
-from baton.plan import NO_PLAN, UNFINISHED, Plan, PlanError, find_plan, parse_plan
+from baton.plan import (
+    AGENT_DIR,
+    NOTES_FILE,
+    PLAN_FILE,
+    UNFINISHED,
+    Plan,
+    PlanError,
+    find_plan,
+    parse_plan,
+)
 from baton.repair import parse_repair_log
 from baton.review import SEVERITIES
 
@@ -125,7 +134,7 @@ def milestone_report(repo: Path, text: str) -> Report:
 
 def _notes_since(repo: Path, created: str | None) -> list[str]:
     """Headings of ``.agent/notes.md`` entries dated on or after ``created``."""
-    notes = repo / ".agent" / "notes.md"
+    notes = repo / AGENT_DIR / NOTES_FILE
     if not created or not notes.is_file():
         return []
     found = []
@@ -137,7 +146,7 @@ def _notes_since(repo: Path, created: str | None) -> list[str]:
 
 def _plan_file(repo: Path) -> Path:
     """The plan file of ``repo``; a missing one yields the default path so reading it fails."""
-    return find_plan(repo) or repo / NO_PLAN
+    return find_plan(repo) or repo / PLAN_FILE
 
 
 def run_pr(

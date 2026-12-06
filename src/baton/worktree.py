@@ -13,7 +13,7 @@ from baton.git import (
     worktree_path_for,
     worktree_paths,
 )
-from baton.plan import Plan, find_plan
+from baton.plan import ADR_DIR, AGENT_DIR, GLOSSARY_FILE, NOTES_FILE, Plan, find_plan
 
 
 def find_worktree(repo: Path, plan: Plan) -> Path | None:
@@ -53,13 +53,13 @@ def ensure_worktree(repo: Path, plan: Plan) -> tuple[Path, bool]:
 
 def _copy_context(repo: Path, worktree: Path) -> None:
     """Copy the glossary and ADRs (read-only context for agents) into a new worktree."""
-    glossary = repo / ".agent" / "GLOSSARY.md"
+    glossary = repo / AGENT_DIR / GLOSSARY_FILE
     if glossary.is_file():
-        (worktree / ".agent").mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(glossary, worktree / ".agent" / "GLOSSARY.md")
-    adr = repo / ".agent" / "adr"
+        (worktree / AGENT_DIR).mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(glossary, worktree / AGENT_DIR / GLOSSARY_FILE)
+    adr = repo / AGENT_DIR / ADR_DIR
     if adr.is_dir():
-        shutil.copytree(adr, worktree / ".agent" / "adr", dirs_exist_ok=True)
+        shutil.copytree(adr, worktree / AGENT_DIR / ADR_DIR, dirs_exist_ok=True)
 
 
 def mirror_plan(worktree: Path, repo: Path) -> None:
@@ -90,10 +90,10 @@ def mirror_notes(worktree: Path, repo: Path) -> None:
 
     The user's own ``notes.md`` is never overwritten or reordered, only appended to.
     """
-    source = worktree / ".agent" / "notes.md"
+    source = worktree / AGENT_DIR / NOTES_FILE
     if not source.is_file():
         return
-    target = repo / ".agent" / "notes.md"
+    target = repo / AGENT_DIR / NOTES_FILE
     existing = target.read_text(encoding="utf-8") if target.is_file() else ""
     new = [e for e in _note_entries(source.read_text(encoding="utf-8")) if e not in existing]
     if not new:
