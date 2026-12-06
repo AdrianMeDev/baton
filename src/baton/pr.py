@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from baton.git import _git
@@ -16,6 +16,7 @@ from baton.plan import (
     UNFINISHED,
     Plan,
     PlanError,
+    Step,
     find_plan,
     parse_plan,
 )
@@ -41,6 +42,15 @@ class _Collected:
     open_items: list[str]
 
 
+@dataclass(frozen=True)
+class _StepReview:
+    row: str
+    blockers: list[str]
+    verify: tuple[str, bool] | None = None
+    reviewer: str | None = None
+    findings: list[str] = field(default_factory=list)
+
+
 def milestone_report(repo: Path, text: str, notes_repo: Path | None = None) -> Report:
     """Resolve completed steps and bind recorded reviews to exact commit trees.
 
@@ -55,14 +65,7 @@ def milestone_report(repo: Path, text: str, notes_repo: Path | None = None) -> R
     base = _git(repo, "rev-parse", "--verify", f"{plan.base}^{{commit}}").strip()
     _git(repo, "merge-base", "--is-ancestor", base, "HEAD")
     commits = _git(repo, "rev-list", "--reverse", f"{base}..HEAD").splitlines()
-    evidence = {}
-    for entry in plan.log:
-        if entry.startswith("baton-evidence: "):
-            try:
-                item = json.loads(entry.removeprefix("baton-evidence: "))
-                evidence[item["step"]] = item
-            except (ValueError, KeyError, TypeError) as exc:
-                raise PlanError("Invalid baton review evidence") from exc
+    evidence = _parse_evidence(plan)
     goal = re.search(r"^## Goal\s*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
     blockers = []
     covered = []
@@ -89,47 +92,18 @@ def milestone_report(repo: Path, text: str, notes_repo: Path | None = None) -> R
             open_items.append(
                 f"Step {step.number} Risk high: {step.risk.removeprefix('high').lstrip(' \u2013-')}"
             )
-        item = evidence.get(step.number)
-        valid = False
-        if isinstance(item, dict) and item.get("version") == 1:
-            tree = _git(repo, "rev-parse", f"{commit}^{{tree}}").strip()
-            parent = _git(repo, "rev-parse", f"{commit}^").strip()
-            valid = item.get("tree") == tree and item.get("parent") == parent
-        if not valid:
-            rows.append(f"| {step.number} | unknown | unknown | unknown |")
-            blockers.append(f"Step {step.number}: missing or stale review evidence")
-            continue
-        verify = item.get("verify", {})
-        passed = bool(verify.get("passed"))
-        command = verify.get("command", "")
-        commands[command] = commands.get(command, True) and passed
-        if not verify.get("verified") or not passed:
-            blockers.append(f"Step {step.number}: checks unknown or failed")
-        findings = item.get("findings")
-        if not item.get("reviewer") or not isinstance(findings, list):
-            blockers.append(f"Step {step.number}: review unknown")
-            rows.append(f"| {step.number} | unknown | unknown | unknown |")
-            continue
-        reviewers.append(item["reviewer"].get("name", "unknown"))
-        counts = [sum(f["severity"] == sev for f in findings) for sev in SEVERITIES]
-        rows.append(f"| {step.number} | " + " | ".join(map(str, counts)) + " |")
-        for finding in findings:
-            if finding["severity"] in ("critical", "warning"):
-                where = f"{finding.get('path') or ''}:{finding.get('line') or ''}".strip(":")
-                findings_out.append(
-                    f"- Step {step.number} {finding['severity']}: "
-                    f"{finding['message']}" + (f" (`{where}`)" if where else "")
-                )
-            if finding["severity"] == "critical":
-                blockers.append(f"Step {step.number}: critical finding")
+        review = _review_step(repo, step, evidence.get(step.number), commit)
+        rows.append(review.row)
+        blockers += review.blockers
+        if review.verify:
+            command, passed = review.verify
+            commands[command] = commands.get(command, True) and passed
+        if review.reviewer:
+            reviewers.append(review.reviewer)
+        findings_out += review.findings
     if len(covered) != len(set(covered)) or set(covered) != set(commits):
         blockers.append("Milestone contains commits without distinct step reviews")
-    for repair in (r for r in map(parse_repair_log, plan.log) if r is not None):
-        open_items += [
-            f"Plan repair, step {repair.step}: {repair.reason}",
-            f"  - was: {repair.old}",
-            f"  - now: {repair.new}",
-        ]
+    open_items += _repair_items(plan)
     open_items += [f"Notes {entry}" for entry in _notes_since(notes_repo or repo, plan.created)]
     open_items += [f"Merge blocker: {b}" for b in blockers]
     collected = _Collected(
@@ -142,6 +116,71 @@ def milestone_report(repo: Path, text: str, notes_repo: Path | None = None) -> R
         open_items=open_items,
     )
     return Report(plan.title, _render_body(collected), tuple(blockers))
+
+
+def _parse_evidence(plan: Plan) -> dict[int, dict]:
+    """Collect the recorded review evidence per step number from the plan log."""
+    evidence = {}
+    for entry in plan.log:
+        if entry.startswith("baton-evidence: "):
+            try:
+                item = json.loads(entry.removeprefix("baton-evidence: "))
+                evidence[item["step"]] = item
+            except (ValueError, KeyError, TypeError) as exc:
+                raise PlanError("Invalid baton review evidence") from exc
+    return evidence
+
+
+def _repair_items(plan: Plan) -> list[str]:
+    """Open-item lines for every plan repair recorded in the log."""
+    items: list[str] = []
+    for repair in (r for r in map(parse_repair_log, plan.log) if r is not None):
+        items += [
+            f"Plan repair, step {repair.step}: {repair.reason}",
+            f"  - was: {repair.old}",
+            f"  - now: {repair.new}",
+        ]
+    return items
+
+
+def _review_step(repo: Path, step: Step, item: object, commit: str) -> _StepReview:
+    """Judge one step's recorded review evidence against its commit."""
+    unknown = f"| {step.number} | unknown | unknown | unknown |"
+    valid = False
+    if isinstance(item, dict) and item.get("version") == 1:
+        tree = _git(repo, "rev-parse", f"{commit}^{{tree}}").strip()
+        parent = _git(repo, "rev-parse", f"{commit}^").strip()
+        valid = item.get("tree") == tree and item.get("parent") == parent
+    if not valid or not isinstance(item, dict):
+        return _StepReview(unknown, [f"Step {step.number}: missing or stale review evidence"])
+    verify = item.get("verify", {})
+    passed = bool(verify.get("passed"))
+    blockers = []
+    if not verify.get("verified") or not passed:
+        blockers.append(f"Step {step.number}: checks unknown or failed")
+    result = (verify.get("command", ""), passed)
+    findings = item.get("findings")
+    if not item.get("reviewer") or not isinstance(findings, list):
+        blockers.append(f"Step {step.number}: review unknown")
+        return _StepReview(unknown, blockers, verify=result)
+    counts = [sum(f["severity"] == sev for f in findings) for sev in SEVERITIES]
+    lines = []
+    for finding in findings:
+        if finding["severity"] in ("critical", "warning"):
+            where = f"{finding.get('path') or ''}:{finding.get('line') or ''}".strip(":")
+            lines.append(
+                f"- Step {step.number} {finding['severity']}: "
+                f"{finding['message']}" + (f" (`{where}`)" if where else "")
+            )
+        if finding["severity"] == "critical":
+            blockers.append(f"Step {step.number}: critical finding")
+    return _StepReview(
+        f"| {step.number} | " + " | ".join(map(str, counts)) + " |",
+        blockers,
+        verify=result,
+        reviewer=item["reviewer"].get("name", "unknown"),
+        findings=lines,
+    )
 
 
 def _render_body(c: _Collected) -> str:
