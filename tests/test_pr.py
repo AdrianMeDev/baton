@@ -175,7 +175,8 @@ def test_open_lists_risk_high_and_notes_since_created(tmp_path):
     open_part = report.body.split("## Open")[1]
 
     assert "Risk high" in open_part and "shared parser" in open_part
-    assert "new entry" in open_part
+    assert "Notes: 1 entry" in open_part
+    assert "new entry" not in open_part
     assert "old entry" not in open_part
     assert "skipped" in open_part
 
@@ -189,7 +190,7 @@ def test_notes_are_read_from_the_given_notes_repo(tmp_path):
     work.mkdir()
     report = milestone_report(work, _finished(work), notes_repo=main)
 
-    assert "main checkout entry" in report.body.split("## Open")[1]
+    assert "Notes: 1 entry" in report.body.split("## Open")[1]
 
 
 def test_testing_section_does_not_claim_manual_checks_are_none(tmp_path):
@@ -279,7 +280,7 @@ def test_full_report_body_and_blockers_are_pinned(tmp_path):
         "- Plan repair, step 2: needs a base\n"
         "  - was: feat: second\n"
         "  - now: chore: base; feat: second\n"
-        "- Notes 2026-11-19 a note\n"
+        "- Notes: 1 entry in local `.agent/notes.md` since the plan was created\n"
         "- Merge blocker: Step 1: critical finding\n"
         "- Merge blocker: Step 2: missing or stale review evidence\n"
         "- Merge blocker: Step 4: checks unknown or failed\n"

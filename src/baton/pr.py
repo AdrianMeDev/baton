@@ -104,7 +104,11 @@ def milestone_report(repo: Path, text: str, notes_repo: Path | None = None) -> R
     if len(covered) != len(set(covered)) or set(covered) != set(commits):
         blockers.append("Milestone contains commits without distinct step reviews")
     open_items += _repair_items(plan)
-    open_items += [f"Notes {entry}" for entry in _notes_since(notes_repo or repo, plan.created)]
+    notes = _notes_since(notes_repo or repo, plan.created)
+    if notes:
+        word = "entry" if len(notes) == 1 else "entries"
+        where = "local `.agent/notes.md`"
+        open_items.append(f"Notes: {len(notes)} {word} in {where} since the plan was created")
     open_items += [f"Merge blocker: {b}" for b in blockers]
     collected = _Collected(
         intro=goal[1].strip() if goal else plan.title,
