@@ -311,3 +311,26 @@ def test_ignored_paths_reports_rule_and_skips_tracked_files(repo: Path) -> None:
     lines = ignored_paths(repo, ["x.local", "kept.txt", "tracked.local"])
     assert len(lines) == 1 and lines[0].startswith(".gitignore:1:*.local") and "x.local" in lines[0]
     assert ignored_paths(repo, []) == [] and ignored_paths(repo, ["kept.txt"]) == []
+
+
+def test_agent_dir_is_ignored_by_default(repo: Path) -> None:
+    (repo / ".agent").mkdir()
+    (repo / ".agent" / "notes.md").write_text("n\n")
+    (repo / ".agent" / "plan.md").write_text("p\n")
+    assert dirty_paths(repo) == []
+    assert sorted(dirty_paths(repo, ignore=())) == [".agent/notes.md", ".agent/plan.md"]
+
+
+def test_commit_all_never_stages_agent_dir(repo: Path) -> None:
+    (repo / ".agent").mkdir()
+    (repo / ".agent" / "notes.md").write_text("n\n")
+    git(repo, "add", "-f", ".agent/notes.md")
+    (repo / "b.txt").write_text("b\n")
+    commit_all(repo, "feat: b")
+    tracked = subprocess.run(
+        ["git", "-C", str(repo), "show", "--name-only", "--format=", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert tracked == ["b.txt"]

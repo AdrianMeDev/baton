@@ -47,7 +47,7 @@ from baton.next import (
     run_next_command,
 )
 from baton.notify import notify
-from baton.plan import Plan, PlanError, Step, parse_plan
+from baton.plan import Plan, PlanError, Step, find_plan, parse_plan
 from baton.planner import run_plan_command
 from baton.pr import run_pr
 from baton.roadmap import (
@@ -152,8 +152,8 @@ def ff_base(repo: Path, plan: Plan) -> str | None:
 
 
 def _read_plan(repo: Path) -> Plan | None:
-    path = repo / PLAN_FILENAME
-    return parse_plan(path.read_text(encoding="utf-8")) if path.is_file() else None
+    path = find_plan(repo)
+    return parse_plan(path.read_text(encoding="utf-8")) if path is not None else None
 
 
 def _unfinished(plan: Plan) -> Step | None:

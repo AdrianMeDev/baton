@@ -24,7 +24,7 @@ from baton.adapter import Adapter, AgentResult, CommandAdapter
 from baton.config import ConfigError, find_config_path, load_config
 from baton.gate import GateResult, apply_gate, check_gate
 from baton.git import (
-    PLAN_FILENAME,
+    DEFAULT_IGNORE,
     GitError,
     branch_exists,
     commit_all,
@@ -33,6 +33,7 @@ from baton.git import (
     handoff_context,
     head,
     ignored_paths,
+    is_ignored,
     milestone_branch,
     switch_branch,
     worktree_path_for,
@@ -41,11 +42,13 @@ from baton.git import push as git_push
 from baton.limits import LimitStateError, LimitStore
 from baton.milestone import sync_milestone
 from baton.plan import (
+    NO_PLAN,
     Plan,
     PlanError,
     Step,
     append_log,
     changed_paths,
+    find_plan,
     first_open_step,
     parse_plan,
     save_plan,
@@ -280,8 +283,8 @@ def _plan_diff(old: str, new: str) -> str:
     diff = difflib.unified_diff(
         old.splitlines(),
         new.splitlines(),
-        ".agent-plan.md (old)",
-        ".agent-plan.md (new)",
+        "plan (old)",
+        "plan (new)",
         lineterm="",
     )
     return "\n".join(diff)
@@ -330,7 +333,7 @@ def _try_repair(
         )
         return EXIT_ROADMAP_PROBLEM
     save_plan(plan_path, result.text)
-    say(out, f"Plan repaired at step {step.number}. Changes to {PLAN_FILENAME}:")
+    say(out, f"Plan repaired at step {step.number}. Changes to {plan_path.name}:")
     say(out, _plan_diff(plan_text, result.text))
     if not commit:
         say(out, "Review the plan change, then run `baton next --resume` to continue the step.")
@@ -347,7 +350,9 @@ def _run_verify(plan: Plan, step: Step, repo: Path, timeout: float) -> VerifyRes
 
     Such a file would be missing from the commit, so a green local Verify would be misleading.
     """
-    existing = [p for p in changed_paths(step) if p != PLAN_FILENAME and (repo / p).exists()]
+    existing = [
+        p for p in changed_paths(step) if not is_ignored(p, DEFAULT_IGNORE) and (repo / p).exists()
+    ]
     ignored = ignored_paths(repo, existing)
     if ignored:
         listing = "\n".join(ignored)
@@ -446,12 +451,12 @@ def run_next(
 
 def _with_worktree(repo: Path, enabled: bool, out: TextIO, run: Callable[[Path], int]) -> int:
     """Run ``run`` in the milestone worktree of ``repo`` (if ``enabled``), then mirror the plan."""
-    plan_path = repo / PLAN_FILENAME
+    plan_path = find_plan(repo)
     try:
-        if not plan_path.is_file():
+        if plan_path is None:
             if not enabled:
                 return run(repo)
-            say(out, f"No {PLAN_FILENAME} in {repo}. Create one with `/plan-commits <task>`.")
+            say(out, f"No {NO_PLAN} in {repo}. Create one with `/plan-commits <task>`.")
             return EXIT_STOPPED
         plan = parse_plan(plan_path.read_text(encoding="utf-8"))
         if enabled:
@@ -471,7 +476,7 @@ def _with_worktree(repo: Path, enabled: bool, out: TextIO, run: Callable[[Path],
         try:
             mirror_plan(work, repo)
         except OSError as exc:
-            say(out, f"Could not mirror {PLAN_FILENAME} back to {repo}: {exc}")
+            say(out, f"Could not mirror {plan_path.name} back to {repo}: {exc}")
 
 
 def _run_next(
@@ -497,10 +502,10 @@ def _run_next(
     """
     commit = commit or push
     date = today or datetime.date.today().isoformat()
-    plan_path = repo / PLAN_FILENAME
+    plan_path = find_plan(repo)
     try:
-        if not plan_path.is_file():
-            say(out, f"No {PLAN_FILENAME} in {repo}. Create one with `/plan-commits <task>`.")
+        if plan_path is None:
+            say(out, f"No {NO_PLAN} in {repo}. Create one with `/plan-commits <task>`.")
             return EXIT_STOPPED
         plan = parse_plan(plan_path.read_text(encoding="utf-8"))
 
@@ -794,9 +799,9 @@ def _dry_run(
     worktree: bool = False,
 ) -> int:
     """Print the prompt and argv for the first open step; change nothing."""
-    plan_path = repo / PLAN_FILENAME
-    if not plan_path.is_file():
-        say(out, f"No {PLAN_FILENAME} in {repo}. Create one with `/plan-commits <task>`.")
+    plan_path = find_plan(repo)
+    if plan_path is None:
+        say(out, f"No {NO_PLAN} in {repo}. Create one with `/plan-commits <task>`.")
         return EXIT_STOPPED
     text = plan_path.read_text(encoding="utf-8")
     plan = parse_plan(text)

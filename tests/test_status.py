@@ -56,7 +56,7 @@ def status(root: Path) -> tuple[int, str]:
 def test_no_plan(tmp_path: Path) -> None:
     code, out = status(tmp_path)
     assert code == 0
-    assert "No .agent-plan.md" in out
+    assert "No .agent/plan.md" in out
     assert "/plan-commits" in out
 
 
@@ -166,7 +166,7 @@ def test_status_shows_local_cooldowns_and_preserves_state_without_plan(tmp_path,
     buf = io.StringIO()
     assert run_status(tmp_path, buf, config_path=str(config)) == 0
     out = buf.getvalue()
-    assert "No .agent-plan.md" in out
+    assert "No .agent/plan.md" in out
     assert f"cool: cooldown until {deadline.astimezone():%Y-%m-%d %H:%M:%S %Z (%z)}" in out
     assert "expired: available" in out and "fresh: available" in out
     assert store.path.read_bytes() == before
@@ -234,3 +234,11 @@ def test_status_without_worktree_is_unchanged(repo: Path) -> None:
     (repo / ".agent-plan.md").write_text(PLAN.replace("{marker}", "[ ]"), encoding="utf-8")
     _, out = status(repo)
     assert "(leads)" not in out
+
+
+def test_plan_in_agent_dir_is_shown(repo: Path) -> None:
+    (repo / ".agent").mkdir()
+    (repo / ".agent" / "plan.md").write_text(PLAN.replace("{marker}", "[ ]"), encoding="utf-8")
+    code, out = status(repo)
+    assert code == 0
+    assert "Demo" in out

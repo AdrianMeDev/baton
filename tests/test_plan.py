@@ -6,6 +6,7 @@ from baton.plan import (
     MilestoneRef,
     PlanError,
     append_log,
+    find_plan,
     first_open_step,
     load_plan,
     parse_milestone,
@@ -274,3 +275,19 @@ def test_bad_verify_timeout_is_a_plan_error_with_the_line():
     bad = _plan_with_header("Created: x").replace("`true`\n", "`true`\n- **Verify-Timeout:** 0m\n")
     with pytest.raises(PlanError, match=r"line 8: invalid Verify-Timeout '0m'"):
         parse_plan(bad)
+
+
+def test_find_plan_prefers_agent_dir_over_legacy(tmp_path):
+    (tmp_path / ".agent").mkdir()
+    (tmp_path / ".agent" / "plan.md").write_text("new", encoding="utf-8")
+    (tmp_path / ".agent-plan.md").write_text("old", encoding="utf-8")
+    assert find_plan(tmp_path) == tmp_path / ".agent" / "plan.md"
+
+
+def test_find_plan_falls_back_to_legacy_file(tmp_path):
+    (tmp_path / ".agent-plan.md").write_text("old", encoding="utf-8")
+    assert find_plan(tmp_path) == tmp_path / ".agent-plan.md"
+
+
+def test_find_plan_without_plan_is_none(tmp_path):
+    assert find_plan(tmp_path) is None

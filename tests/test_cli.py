@@ -25,7 +25,7 @@ def test_no_arguments_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
 
 def test_status_command_without_plan(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["status", "--path", str(tmp_path)]) == 0
-    assert "No .agent-plan.md" in capsys.readouterr().out
+    assert "No .agent/plan.md" in capsys.readouterr().out
 
 
 def test_status_from_a_linked_worktree_reads_the_main_checkout(
@@ -330,7 +330,7 @@ def test_status_uses_explicit_config_and_shows_agents_without_plan(tmp_path, cap
     config.write_text(CONFIG)
     assert main(["--config", str(config), "status", "--path", str(tmp_path)]) == 0
     out = capsys.readouterr().out
-    assert "fake: available" in out and "No .agent-plan.md" in out
+    assert "fake: available" in out and "No .agent/plan.md" in out
 
 
 def test_next_accepts_commit_flag() -> None:

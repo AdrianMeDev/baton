@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from baton.git import _git
-from baton.plan import Plan, PlanError, parse_plan
+from baton.plan import NO_PLAN, Plan, PlanError, find_plan, parse_plan
 from baton.repair import parse_repair_log
 
 
@@ -101,6 +101,11 @@ def milestone_report(repo: Path, text: str) -> Report:
     return Report(plan.title, "\n".join(lines) + "\n", tuple(blockers))
 
 
+def _plan_file(repo: Path) -> Path:
+    """The plan file of ``repo``; a missing one yields the default path so reading it fails."""
+    return find_plan(repo) or repo / NO_PLAN
+
+
 def run_pr(
     repo: Path,
     *,
@@ -113,7 +118,6 @@ def run_pr(
 
     from baton.forge import ForgeError, origin_repository, publish
     from baton.git import (
-        PLAN_FILENAME,
         GitError,
         current_branch,
         dirty_paths,
@@ -126,14 +130,14 @@ def run_pr(
     out = out or sys.stdout
     url = None
     try:
-        plan = parse_plan((repo / PLAN_FILENAME).read_text(encoding="utf-8"))
+        plan = parse_plan(_plan_file(repo).read_text(encoding="utf-8"))
         branch = milestone_branch(plan)
         if current_branch(repo) != branch:
             candidates = [p for p in worktree_paths(repo) if current_branch(p) == branch]
             if len(candidates) != 1:
                 raise PlanError(f"Run from milestone branch {branch} or its registered worktree")
             repo = candidates[0]
-        text = (repo / PLAN_FILENAME).read_text(encoding="utf-8")
+        text = _plan_file(repo).read_text(encoding="utf-8")
         plan = parse_plan(text)
         if current_branch(repo) != milestone_branch(plan):
             raise PlanError("Worktree plan does not match its milestone branch")

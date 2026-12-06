@@ -1,4 +1,4 @@
-"""Typed view of ``.agent-plan.md`` in the format of the ``/plan-commits`` and ``/next`` skills."""
+"""Typed view of the plan file (`.agent/plan.md`, legacy `.agent-plan.md`) in the skills format."""
 
 from __future__ import annotations
 
@@ -13,6 +13,14 @@ Status = Literal["open", "pending", "done", "skipped"]
 Tracking = Literal["tracked", "local", "none"]
 
 PLAN_FILENAME = ".agent-plan.md"
+PLAN_PATHS = (".agent/plan.md", PLAN_FILENAME)
+NO_PLAN = PLAN_PATHS[0]  # named in "no plan" messages
+
+
+def find_plan(root: Path) -> Path | None:
+    """The plan file in ``root``: ``.agent/plan.md`` first, then the legacy ``.agent-plan.md``."""
+    return next((root / p for p in PLAN_PATHS if (root / p).is_file()), None)
+
 
 MARKERS: dict[str, Status] = {" ": "open", "~": "pending", "x": "done", "-": "skipped"}
 

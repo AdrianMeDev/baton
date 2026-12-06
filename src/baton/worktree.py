@@ -6,7 +6,6 @@ import shutil
 from pathlib import Path
 
 from baton.git import (
-    PLAN_FILENAME,
     GitError,
     branch_exists,
     milestone_branch,
@@ -14,7 +13,7 @@ from baton.git import (
     worktree_path_for,
     worktree_paths,
 )
-from baton.plan import Plan
+from baton.plan import Plan, find_plan
 
 
 def find_worktree(repo: Path, plan: Plan) -> Path | None:
@@ -42,13 +41,21 @@ def ensure_worktree(repo: Path, plan: Plan) -> tuple[Path, bool]:
     if path.exists():
         raise GitError(f"{path} exists but is not a worktree of {repo}; remove it and retry")
     worktree_add(repo, path, branch, create=not branch_exists(repo, branch))
-    shutil.copyfile(repo / PLAN_FILENAME, path / PLAN_FILENAME)
+    source = find_plan(repo)
+    if source is None:
+        raise GitError(f"no plan file in {repo}")
+    target = path / source.relative_to(repo)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
     return path, True
 
 
 def mirror_plan(worktree: Path, repo: Path) -> None:
     """Copy the worktree's plan file back so ``baton status`` in ``repo`` stays accurate."""
-    source = worktree / PLAN_FILENAME
-    target = repo / PLAN_FILENAME
-    if source.is_file() and (not target.is_file() or source.read_bytes() != target.read_bytes()):
+    source = find_plan(worktree)
+    if source is None:
+        return
+    target = repo / source.relative_to(worktree)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.is_file() or source.read_bytes() != target.read_bytes():
         shutil.copyfile(source, target)

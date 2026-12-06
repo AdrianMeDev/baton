@@ -103,3 +103,20 @@ def test_worktree_add_creates_missing_parents(repo: Path, tmp_path_factory) -> N
     target = tmp_path_factory.mktemp("wt") / "deep" / "dir"
     worktree_add(repo, target, "feature/x", create=True)
     assert (target / "a.txt").is_file()
+
+
+def _plan_at(repo: Path, rel: str) -> None:
+    for old in (".agent-plan.md", ".agent/plan.md"):
+        (repo / old).unlink(missing_ok=True)
+    (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+    (repo / rel).write_text(PLAN, encoding="utf-8")
+
+
+@pytest.mark.parametrize("rel", [".agent/plan.md", ".agent-plan.md"])
+def test_copy_and_mirror_use_the_plan_location(repo: Path, rel: str) -> None:
+    _plan_at(repo, rel)
+    path, _ = ensure_worktree(repo, parse_plan(PLAN))
+    assert (path / rel).read_text(encoding="utf-8") == PLAN
+    (path / rel).write_text("changed\n", encoding="utf-8")
+    mirror_plan(path, repo)
+    assert (repo / rel).read_text(encoding="utf-8") == "changed\n"
