@@ -198,6 +198,23 @@ def test_stop_base_failing_keeps_the_step_for_resume(world):
     assert world.pr_calls == []
 
 
+def test_stop_base_failing_reports_the_worktree_head(world):
+    from baton.git import milestone_branch, worktree_path_for
+
+    world.write_plan()
+    work = worktree_path_for(world.repo, milestone_branch(parse_plan(world.plan_path.read_text())))
+    work.mkdir(parents=True)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(work)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    expected = subprocess.run(
+        [*git, "rev-parse", "--short", "HEAD"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    world.next_codes = [EXIT_BASE_FAILING]
+    result = world.run()
+    assert f"base already failing at {expected}" in result.reason
+
+
 def test_stop_verify_timeout_is_recoverable_with_a_next_line(world):
     from baton.next import EXIT_VERIFY_TIMEOUT
 

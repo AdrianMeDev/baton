@@ -251,8 +251,9 @@ def run_milestone(
                 )
             if code == EXIT_BASE_FAILING:
                 at = ""
+                work = worktree_path_for(repo, milestone_branch(plan))
                 with suppress(GitError):
-                    at = f" at {head(repo)}"
+                    at = f" at {head(work if work.is_dir() else repo)}"
                 return stop(
                     f"base already failing{at}, not caused by step {step.number}; fix it on the "
                     "base branch, then fast-forward the milestone branch",
