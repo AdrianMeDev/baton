@@ -11,6 +11,7 @@ from pathlib import Path
 from baton.git import _git
 from baton.plan import NO_PLAN, UNFINISHED, Plan, PlanError, find_plan, parse_plan
 from baton.repair import parse_repair_log
+from baton.review import SEVERITIES
 
 
 @dataclass(frozen=True)
@@ -39,12 +40,17 @@ def milestone_report(repo: Path, text: str) -> Report:
             except (ValueError, KeyError, TypeError) as exc:
                 raise PlanError("Invalid baton review evidence") from exc
     goal = re.search(r"^## Goal\s*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
-    lines = ["## Goal", goal[1].strip() if goal else plan.title, "", "## Steps"]
     blockers = []
     covered = []
+    summary: list[str] = []
+    commands: dict[str, bool] = {}
+    rows: list[str] = []
+    findings_out: list[str] = []
+    reviewers: list[str] = []
+    open_items: list[str] = []
     for step in plan.steps:
-        lines += [f"\n### {step.number}. {step.message}", f"Status: {step.status}"]
         if step.status == "skipped":
+            open_items.append(f"Step {step.number} skipped: {step.message}")
             continue
         if not step.commit:
             blockers.append(f"Step {step.number}: missing commit")
@@ -53,7 +59,12 @@ def milestone_report(repo: Path, text: str) -> Report:
         if commit not in commits:
             raise PlanError(f"Step {step.number} commit is outside the milestone")
         covered.append(commit)
-        lines.append(f"Commit: {commit}")
+        subject = _git(repo, "log", "-1", "--format=%s", commit).strip()
+        summary.append(f"- `{commit[:7]}` {subject}" + (f" \u2013 {step.why}" if step.why else ""))
+        if step.risk.startswith("high"):
+            open_items.append(
+                f"Step {step.number} Risk high: {step.risk.removeprefix('high').lstrip(' \u2013-')}"
+            )
         item = evidence.get(step.number)
         valid = False
         if isinstance(item, dict) and item.get("version") == 1:
@@ -61,44 +72,67 @@ def milestone_report(repo: Path, text: str) -> Report:
             parent = _git(repo, "rev-parse", f"{commit}^").strip()
             valid = item.get("tree") == tree and item.get("parent") == parent
         if not valid:
-            lines.append("Checks and review: unknown (missing or stale evidence)")
+            rows.append(f"| {step.number} | unknown | unknown | unknown |")
             blockers.append(f"Step {step.number}: missing or stale review evidence")
             continue
         verify = item.get("verify", {})
-        lines.append(
-            f"Check: `{verify.get('command', '')}` — "
-            + ("passed" if verify.get("passed") else "unknown or failed")
-        )
-        if not verify.get("verified") or not verify.get("passed"):
+        passed = bool(verify.get("passed"))
+        command = verify.get("command", "")
+        commands[command] = commands.get(command, True) and passed
+        if not verify.get("verified") or not passed:
             blockers.append(f"Step {step.number}: checks unknown or failed")
         findings = item.get("findings")
         if not item.get("reviewer") or not isinstance(findings, list):
             blockers.append(f"Step {step.number}: review unknown")
-            lines.append("Independent review: unknown")
+            rows.append(f"| {step.number} | unknown | unknown | unknown |")
             continue
-        lines.append(f"Independent reviewer: {item['reviewer'].get('name', 'unknown')}")
+        reviewers.append(item["reviewer"].get("name", "unknown"))
+        counts = [sum(f["severity"] == sev for f in findings) for sev in SEVERITIES]
+        rows.append(f"| {step.number} | " + " | ".join(map(str, counts)) + " |")
         for finding in findings:
-            lines.append(
-                f"- {finding['severity']}: {finding['message']} "
-                f"({finding.get('path') or ''}:{finding.get('line') or ''})"
-            )
+            if finding["severity"] in ("critical", "warning"):
+                where = f"{finding.get('path') or ''}:{finding.get('line') or ''}".strip(":")
+                findings_out.append(
+                    f"- Step {step.number} {finding['severity']}: "
+                    f"{finding['message']}" + (f" (`{where}`)" if where else "")
+                )
             if finding["severity"] == "critical":
                 blockers.append(f"Step {step.number}: critical finding")
-        if not findings:
-            lines.append("No findings.")
     if len(covered) != len(set(covered)) or set(covered) != set(commits):
         blockers.append("Milestone contains commits without distinct step reviews")
-    repairs = [r for r in map(parse_repair_log, plan.log) if r is not None]
-    if repairs:
-        lines += ["", "## Plan repairs"]
-        for repair in repairs:
-            lines += [
-                f"- Step {repair.step}: {repair.reason}",
-                f"  - was: {repair.old}",
-                f"  - now: {repair.new}",
-            ]
-    lines += ["", "## Automatic merge", "\n".join(f"- {b}" for b in blockers) or "Eligible"]
+    for repair in (r for r in map(parse_repair_log, plan.log) if r is not None):
+        open_items += [
+            f"Plan repair, step {repair.step}: {repair.reason}",
+            f"  - was: {repair.old}",
+            f"  - now: {repair.new}",
+        ]
+    open_items += [f"Notes {entry}" for entry in _notes_since(repo, plan.created)]
+    open_items += [f"Merge blocker: {b}" for b in blockers]
+    lines = ["## Summary", goal[1].strip() if goal else plan.title, "", *summary, ""]
+    lines += ["## Testing"]
+    lines += [
+        f"- `{c}` \u2192 " + ("passed" if ok else "unknown or failed") for c, ok in commands.items()
+    ]
+    lines += ["- Manual checks still to do: none", "", "## Review"]
+    if reviewers:
+        lines.append("Independent reviewer: " + ", ".join(dict.fromkeys(reviewers)))
+    lines += ["| Step | critical | warning | informational |", "|---|---|---|---|", *rows]
+    lines += ["", *findings_out] if findings_out else []
+    lines += ["", "## Open"]
+    lines += [x if x.startswith("  ") else f"- {x}" for x in open_items] or ["- none"]
     return Report(plan.title, "\n".join(lines) + "\n", tuple(blockers))
+
+
+def _notes_since(repo: Path, created: str | None) -> list[str]:
+    """Headings of ``.agent/notes.md`` entries dated on or after ``created``."""
+    notes = repo / ".agent" / "notes.md"
+    if not created or not notes.is_file():
+        return []
+    found = []
+    for heading in re.findall(r"^## (\d{4}-\d{2}-\d{2}\b.*)$", notes.read_text("utf-8"), re.M):
+        if heading[:10] >= created:
+            found.append(heading)
+    return found
 
 
 def _plan_file(repo: Path) -> Path:
