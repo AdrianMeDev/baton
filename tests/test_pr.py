@@ -196,3 +196,96 @@ def test_testing_section_does_not_claim_manual_checks_are_none(tmp_path):
     report = milestone_report(tmp_path, _finished(tmp_path))
 
     assert "Manual checks" not in report.body
+
+
+def test_full_report_body_and_blockers_are_pinned(tmp_path):
+    from baton.config import AgentConfig
+    from baton.git import head
+    from baton.review import Finding, ReviewResult, candidate_tree, evidence_entry
+    from baton.verify import run_verify
+
+    git(tmp_path, "init")
+    (tmp_path / "a").write_text("base")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-m", "base")
+    base = head(tmp_path, short=False)
+    reviewer = AgentConfig(name="reviewer", adapter="claude", command="claude")
+
+    def step(content, command, findings, *, stale=False):
+        parent = head(tmp_path, short=False)
+        (tmp_path / "a").write_text(content)
+        review = ReviewResult(reviewer, findings)
+        entry = evidence_entry(
+            0, candidate_tree(tmp_path), parent, run_verify(command, tmp_path, 10), review
+        )
+        if stale:
+            (tmp_path / "a").write_text(content + " changed")
+        git(tmp_path, "commit", "-am", f"subject {content}")
+        return head(tmp_path), entry
+
+    c1, e1 = step(
+        "one",
+        "true",
+        (
+            Finding("critical", "broken", "src/x.py", 7),
+            Finding("warning", "odd", "a"),
+            Finding("warning", "loose"),
+            Finding("informational", "fyi"),
+        ),
+    )
+    c2, e2 = step("two", "true", (), stale=True)
+    c4, e4 = step("four", "false", ())
+    entries = [e.replace('"step": 0', f'"step": {n}') for n, e in ((1, e1), (2, e2), (4, e4))]
+    repair = (
+        "plan repaired: step 2: needs a base | old: feat: second | new: chore: base; feat: second"
+    )
+    text = (
+        f"# Plan: Pinned\nCreated: 2026-11-18 · Branch: main · Base: {base}\n"
+        "Milestone: none\n\n## Goal\nPin the report.\n\n## Steps\n\n"
+        f"### 1. [x] – {c1} feat: one\n- **Why:** first\n- **Verify:** `true`\n\n"
+        f"### 2. [x] – {c2} feat: two\n- **Why:** second\n- **Verify:** `true`\n\n"
+        "### 3. [-] feat: three\n- **Why:** third\n- **Verify:** `true`\n\n"
+        f"### 4. [x] – {c4} feat: four\n- **Why:** fourth\n"
+        "- **Risk:** high – shared parser\n- **Verify:** `false`\n\n"
+        "## Log\n- 2026-11-18: created\n" + "".join(f"- {line}\n" for line in [*entries, repair])
+    )
+    notes = tmp_path / ".agent" / "notes.md"
+    notes.parent.mkdir()
+    notes.write_text("## 2026-11-19 a note\n- **Finding:** x\n")
+
+    report = milestone_report(tmp_path, text)
+
+    assert report.title == "Pinned"
+    assert report.body == (
+        "## Summary\nPin the report.\n\n"
+        f"- `{c1[:7]}` subject one – first\n"
+        f"- `{c2[:7]}` subject two – second\n"
+        f"- `{c4[:7]}` subject four – fourth\n\n"
+        "## Testing\n"
+        "- `true` → passed\n"
+        "- `false` → unknown or failed\n\n"
+        "## Review\n"
+        "Independent reviewer: reviewer\n"
+        "| Step | critical | warning | informational |\n|---|---|---|---|\n"
+        "| 1 | 1 | 2 | 1 |\n"
+        "| 2 | unknown | unknown | unknown |\n"
+        "| 4 | 0 | 0 | 0 |\n\n"
+        "- Step 1 critical: broken (`src/x.py:7`)\n"
+        "- Step 1 warning: odd (`a`)\n"
+        "- Step 1 warning: loose\n\n"
+        "## Open\n"
+        "- Step 3 skipped: feat: three\n"
+        "- Step 4 Risk high: shared parser\n"
+        "- Plan repair, step 2: needs a base\n"
+        "  - was: feat: second\n"
+        "  - now: chore: base; feat: second\n"
+        "- Notes 2026-11-19 a note\n"
+        "- Merge blocker: Step 1: critical finding\n"
+        "- Merge blocker: Step 2: missing or stale review evidence\n"
+        "- Merge blocker: Step 4: checks unknown or failed\n"
+    )
+    assert report.blockers == (
+        "Step 1: critical finding",
+        "Step 2: missing or stale review evidence",
+        "Step 4: checks unknown or failed",
+    )
