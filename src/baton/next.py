@@ -551,7 +551,7 @@ def _run_next(
         step_timeout = _verify_timeout(plan, step, verify_timeout)
         adapter = select_adapter(step)
         raw_step = step_text(plan_path.read_text("utf-8"), step)
-        prompt = implement_prompt(plan, step, raw_step)
+        prompt = implement_prompt(plan, step, raw_step, repo)
         if resume and dirty_paths(repo):
             say(out, "Resuming from the partial diff in the working tree.")
             prompt = handoff_prompt(prompt, "previous run", handoff_context(repo))
@@ -828,7 +828,7 @@ def _dry_run(
     if step is None:
         say(out, "No open steps left in the plan.")
         return EXIT_STOPPED
-    prompt = implement_prompt(plan, step, step_text(text, step))
+    prompt = implement_prompt(plan, step, step_text(text, step), repo)
     say(out, f"Step {step.number}/{len(plan.steps)}: {step.message}")
     if plan.baseline:
         say(out, f"Baseline: {plan.baseline} (not run in a dry run)")

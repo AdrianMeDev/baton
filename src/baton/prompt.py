@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 from baton.audit import AuditFinding
 from baton.plan import Plan, Step, Tracking
@@ -43,7 +44,13 @@ Rules:
 - Do not run any git command that changes state (no commit, add, stash, reset, checkout, push).
   The user reviews and commits.
 - Do not edit the plan file (`.agent/plan.md` or `.agent-plan.md`); baton maintains it.
+- Work test-first: write the test and see it fail, make it pass with the minimal change, then
+  refactor. If no automated test is possible, say which manual check applies.
 - Include the tests this step asks for and follow the project's existing conventions.
+- Write findings that must survive the session (open points, decisions, surprises) to
+  `.agent/notes.md`, appending one entry per finding in this format, newest last:
+  `## <YYYY-MM-DD> <short title>` followed by the bullets `- **Where:** step n / file:line`,
+  `- **Finding:** ...` and `- **Action:** ...` (or "none").
 - Re-read the files you touch before editing; do not rely on assumptions.
 - If the step cannot be done as written, stop and explain why instead of widening the scope.
 - baton runs the step's Verify command itself after you finish. Do not run that command or
@@ -62,13 +69,32 @@ def step_text(plan_text: str, step: Step) -> str:
     return "\n".join(lines[step.start_line - 1 : step.end_line]).strip()
 
 
-def implement_prompt(plan: Plan, step: Step, text: str) -> str:
-    """Prompt for implementing exactly one plan step; ``text`` is the step's raw plan lines."""
+def _context_rule(root: Path | None) -> str:
+    """A rule naming the glossary and ADRs, only for those that exist under ``root``."""
+    if root is None:
+        return ""
+    found = []
+    if (root / ".agent" / "GLOSSARY.md").is_file():
+        found.append("`.agent/GLOSSARY.md` (use its terms in code and names)")
+    adr = root / ".agent" / "adr"
+    if adr.is_dir() and any(adr.iterdir()):
+        found.append("the decisions in `.agent/adr/` (do not contradict them)")
+    if not found:
+        return ""
+    return "Project context: read " + " and ".join(found) + ".\n\n"
+
+
+def implement_prompt(plan: Plan, step: Step, text: str, root: Path | None = None) -> str:
+    """Prompt for implementing exactly one plan step; ``text`` is the step's raw plan lines.
+
+    ``root`` is the working tree; when given, existing glossary/ADR files are named.
+    """
     total = len(plan.steps)
     return (
         f"You are implementing step {step.number} of {total} of the plan "
         f'"{plan.title}" in the current repository.\n\n'
         f"{RULES}\n\n"
+        f"{_context_rule(root)}"
         f"Step:\n\n{text}\n"
     )
 

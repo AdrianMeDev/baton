@@ -47,11 +47,24 @@ def ensure_worktree(repo: Path, plan: Plan) -> tuple[Path, bool]:
     target = path / source.relative_to(repo)
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)
+    _copy_context(repo, path)
     return path, True
 
 
+def _copy_context(repo: Path, worktree: Path) -> None:
+    """Copy the glossary and ADRs (read-only context for agents) into a new worktree."""
+    glossary = repo / ".agent" / "GLOSSARY.md"
+    if glossary.is_file():
+        (worktree / ".agent").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(glossary, worktree / ".agent" / "GLOSSARY.md")
+    adr = repo / ".agent" / "adr"
+    if adr.is_dir():
+        shutil.copytree(adr, worktree / ".agent" / "adr", dirs_exist_ok=True)
+
+
 def mirror_plan(worktree: Path, repo: Path) -> None:
-    """Copy the worktree's plan file back so ``baton status`` in ``repo`` stays accurate."""
+    """Copy the plan file back and append new notes so `baton status` in `repo` stays accurate."""
+    mirror_notes(worktree, repo)
     source = find_plan(worktree)
     if source is None:
         return
@@ -59,3 +72,32 @@ def mirror_plan(worktree: Path, repo: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     if not target.is_file() or source.read_bytes() != target.read_bytes():
         shutil.copyfile(source, target)
+
+
+def _note_entries(text: str) -> list[str]:
+    """Split notes into entries, each starting at a ``## `` heading line."""
+    entries: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("## ") or not entries:
+            entries.append(line)
+        else:
+            entries[-1] += "\n" + line
+    return [e.strip() for e in entries if e.strip()]
+
+
+def mirror_notes(worktree: Path, repo: Path) -> None:
+    """Append notes entries written in the worktree that ``repo`` does not have yet.
+
+    The user's own ``notes.md`` is never overwritten or reordered, only appended to.
+    """
+    source = worktree / ".agent" / "notes.md"
+    if not source.is_file():
+        return
+    target = repo / ".agent" / "notes.md"
+    existing = target.read_text(encoding="utf-8") if target.is_file() else ""
+    new = [e for e in _note_entries(source.read_text(encoding="utf-8")) if e not in existing]
+    if not new:
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    head = existing.rstrip("\n")
+    target.write_text((head + "\n\n" if head else "") + "\n\n".join(new) + "\n", encoding="utf-8")
