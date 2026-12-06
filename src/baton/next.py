@@ -24,7 +24,7 @@ from baton.adapter import Adapter, AgentResult, CommandAdapter
 from baton.config import ConfigError, find_config_path, load_config
 from baton.gate import GateResult, apply_gate, check_gate
 from baton.git import (
-    PLAN_FILENAME,
+    DEFAULT_IGNORE,
     GitError,
     branch_exists,
     commit_all,
@@ -33,6 +33,7 @@ from baton.git import (
     handoff_context,
     head,
     ignored_paths,
+    is_ignored,
     milestone_branch,
     switch_branch,
     worktree_path_for,
@@ -41,12 +42,16 @@ from baton.git import push as git_push
 from baton.limits import LimitStateError, LimitStore
 from baton.milestone import sync_milestone
 from baton.plan import (
+    PLAN_FILE,
     Plan,
     PlanError,
     Step,
     append_log,
     changed_paths,
+    find_plan,
     first_open_step,
+    hand_back_step,
+    hand_back_text,
     parse_plan,
     save_plan,
     set_step_status,
@@ -280,8 +285,8 @@ def _plan_diff(old: str, new: str) -> str:
     diff = difflib.unified_diff(
         old.splitlines(),
         new.splitlines(),
-        ".agent-plan.md (old)",
-        ".agent-plan.md (new)",
+        "plan (old)",
+        "plan (new)",
         lineterm="",
     )
     return "\n".join(diff)
@@ -330,7 +335,7 @@ def _try_repair(
         )
         return EXIT_ROADMAP_PROBLEM
     save_plan(plan_path, result.text)
-    say(out, f"Plan repaired at step {step.number}. Changes to {PLAN_FILENAME}:")
+    say(out, f"Plan repaired at step {step.number}. Changes to {plan_path.name}:")
     say(out, _plan_diff(plan_text, result.text))
     if not commit:
         say(out, "Review the plan change, then run `baton next --resume` to continue the step.")
@@ -347,7 +352,9 @@ def _run_verify(plan: Plan, step: Step, repo: Path, timeout: float) -> VerifyRes
 
     Such a file would be missing from the commit, so a green local Verify would be misleading.
     """
-    existing = [p for p in changed_paths(step) if p != PLAN_FILENAME and (repo / p).exists()]
+    existing = [
+        p for p in changed_paths(step) if not is_ignored(p, DEFAULT_IGNORE) and (repo / p).exists()
+    ]
     ignored = ignored_paths(repo, existing)
     if ignored:
         listing = "\n".join(ignored)
@@ -375,6 +382,14 @@ def _run_verify(plan: Plan, step: Step, repo: Path, timeout: float) -> VerifyRes
                 result.timed_out,
             )
     return result
+
+
+def _outside_changes(step: Step, dirty: list[str]) -> list[str]:
+    """Dirty paths not named under **Changes** (a named directory covers what lies below it)."""
+    named = changed_paths(step)
+    if not named:
+        return []
+    return [p for p in dirty if not any(p == n or p.startswith(n.rstrip("/") + "/") for n in named)]
 
 
 def _verify_timeout(plan: Plan, step: Step, flag: float) -> float:
@@ -446,12 +461,12 @@ def run_next(
 
 def _with_worktree(repo: Path, enabled: bool, out: TextIO, run: Callable[[Path], int]) -> int:
     """Run ``run`` in the milestone worktree of ``repo`` (if ``enabled``), then mirror the plan."""
-    plan_path = repo / PLAN_FILENAME
+    plan_path = find_plan(repo)
     try:
-        if not plan_path.is_file():
+        if plan_path is None:
             if not enabled:
                 return run(repo)
-            say(out, f"No {PLAN_FILENAME} in {repo}. Create one with `/plan-commits <task>`.")
+            say(out, f"No {PLAN_FILE} in {repo}. Create one with `/plan-commits <task>`.")
             return EXIT_STOPPED
         plan = parse_plan(plan_path.read_text(encoding="utf-8"))
         if enabled:
@@ -471,7 +486,7 @@ def _with_worktree(repo: Path, enabled: bool, out: TextIO, run: Callable[[Path],
         try:
             mirror_plan(work, repo)
         except OSError as exc:
-            say(out, f"Could not mirror {PLAN_FILENAME} back to {repo}: {exc}")
+            say(out, f"Could not mirror {plan_path.name} back to {repo}: {exc}")
 
 
 def _run_next(
@@ -497,10 +512,10 @@ def _run_next(
     """
     commit = commit or push
     date = today or datetime.date.today().isoformat()
-    plan_path = repo / PLAN_FILENAME
+    plan_path = find_plan(repo)
     try:
-        if not plan_path.is_file():
-            say(out, f"No {PLAN_FILENAME} in {repo}. Create one with `/plan-commits <task>`.")
+        if plan_path is None:
+            say(out, f"No {PLAN_FILE} in {repo}. Create one with `/plan-commits <task>`.")
             return EXIT_STOPPED
         plan = parse_plan(plan_path.read_text(encoding="utf-8"))
 
@@ -511,12 +526,18 @@ def _run_next(
         if gate.state in ("committed", "overridden"):
             plan = parse_plan(plan_path.read_text(encoding="utf-8"))
 
+        held = hand_back_step(plan)
+        if held is not None:
+            say(out, hand_back_text(held))
+            return EXIT_STOPPED
         step = first_open_step(plan)
         if step is None:
             say(out, "No open steps left in the plan.")
             return EXIT_STOPPED
 
         say(out, f"Step {step.number}/{len(plan.steps)}: {step.message}")
+        if step.risk:
+            say(out, f"Risk: {step.risk}")
         if commit and not _enter_branch(repo, plan, out):
             return EXIT_STOPPED
         if commit and not _clean(step.verify):
@@ -538,7 +559,7 @@ def _run_next(
         step_timeout = _verify_timeout(plan, step, verify_timeout)
         adapter = select_adapter(step)
         raw_step = step_text(plan_path.read_text("utf-8"), step)
-        prompt = implement_prompt(plan, step, raw_step)
+        prompt = implement_prompt(plan, step, raw_step, repo)
         if resume and dirty_paths(repo):
             say(out, "Resuming from the partial diff in the working tree.")
             prompt = handoff_prompt(prompt, "previous run", handoff_context(repo))
@@ -717,6 +738,12 @@ def _run_next(
             step.number, candidate_tree(repo), head(repo, short=False), verify, review
         )
         changed = dirty_paths(repo)
+        extra = _outside_changes(step, changed)
+        if extra:
+            say(
+                out,
+                f"Warning: step {step.number} changed files outside Changes: {', '.join(extra)}",
+            )
         committed = None
         notice = None
         problem = None
@@ -747,6 +774,11 @@ def _run_next(
         text = plan_path.read_text(encoding="utf-8")
         text = append_log(text, evidence)
         text = set_step_status(text, step.number, "pending", after)
+        if extra:
+            text = append_log(
+                text,
+                f"{date}: step {step.number} changed files outside Changes: {', '.join(extra)}.",
+            )
         note = "implemented" if verify.verified else "implemented (no Verify command)"
         if repairs:
             note += f" after {repairs} repair attempts"
@@ -794,9 +826,9 @@ def _dry_run(
     worktree: bool = False,
 ) -> int:
     """Print the prompt and argv for the first open step; change nothing."""
-    plan_path = repo / PLAN_FILENAME
-    if not plan_path.is_file():
-        say(out, f"No {PLAN_FILENAME} in {repo}. Create one with `/plan-commits <task>`.")
+    plan_path = find_plan(repo)
+    if plan_path is None:
+        say(out, f"No {PLAN_FILE} in {repo}. Create one with `/plan-commits <task>`.")
         return EXIT_STOPPED
     text = plan_path.read_text(encoding="utf-8")
     plan = parse_plan(text)
@@ -807,11 +839,15 @@ def _dry_run(
     if gate.state == "committed":
         text = apply_gate(text, gate, datetime.date.today().isoformat())
         plan = parse_plan(text)
+    held = hand_back_step(plan)
+    if held is not None:
+        say(out, hand_back_text(held))
+        return EXIT_STOPPED
     step = first_open_step(plan)
     if step is None:
         say(out, "No open steps left in the plan.")
         return EXIT_STOPPED
-    prompt = implement_prompt(plan, step, step_text(text, step))
+    prompt = implement_prompt(plan, step, step_text(text, step), repo)
     say(out, f"Step {step.number}/{len(plan.steps)}: {step.message}")
     if plan.baseline:
         say(out, f"Baseline: {plan.baseline} (not run in a dry run)")

@@ -1,4 +1,4 @@
-"""``baton plan``: turn a roadmap milestone into ``.agent-plan.md`` with a headless planner.
+"""``baton plan``: turn a roadmap milestone into ``.agent/plan.md`` with a headless planner.
 
 Mirrors the ``/plan-commits`` skill: select the milestone -> prompt the planner -> validate ->
 one retry with the validation errors -> write the plan, or stop without touching it.
@@ -17,7 +17,6 @@ from typing import TextIO
 from baton.adapter import Adapter, AgentResult
 from baton.config import ConfigError, find_config_path, load_config
 from baton.git import (
-    PLAN_FILENAME,
     GitError,
     current_branch,
     dirty_paths,
@@ -34,7 +33,15 @@ from baton.next import (
     EXIT_ROADMAP_PROBLEM,
     EXIT_STOPPED,
 )
-from baton.plan import MilestoneRef, PlanError, Tracking, parse_plan
+from baton.plan import (
+    PLAN_FILE,
+    PLAN_PATHS,
+    UNFINISHED,
+    MilestoneRef,
+    PlanError,
+    Tracking,
+    parse_plan,
+)
 from baton.plan_check import PlanHeader, assemble_plan, validate_plan
 from baton.prompt import plan_prompt, plan_retry_prompt, roadmap_problem
 from baton.roadmap import (
@@ -81,18 +88,20 @@ def _select(roadmap: Roadmap, milestone_id: str | None) -> Milestone:
     return milestone
 
 
-def _check_existing_plan(path: Path) -> None:
-    if not path.is_file():
-        return
-    try:
-        plan = parse_plan(path.read_text(encoding="utf-8"))
-    except PlanError as exc:
-        raise _Stop(EXIT_STOPPED, f"{PLAN_FILENAME} exists but does not parse ({exc}).") from exc
-    if any(s.status in ("open", "pending") for s in plan.steps):
-        raise _Stop(
-            EXIT_STOPPED,
-            f"{PLAN_FILENAME} still has open or pending steps. Finish or delete it first.",
-        )
+def _check_existing_plan(repo: Path) -> None:
+    """Refuse to replace a plan with open steps, in either plan location."""
+    for rel in PLAN_PATHS:
+        path = repo / rel
+        if not path.is_file():
+            continue
+        try:
+            plan = parse_plan(path.read_text(encoding="utf-8"))
+        except PlanError as exc:
+            raise _Stop(EXIT_STOPPED, f"{rel} exists but does not parse ({exc}).") from exc
+        if any(s.status in UNFINISHED for s in plan.steps):
+            raise _Stop(
+                EXIT_STOPPED, f"{rel} still has unfinished steps. Finish or delete it first."
+            )
 
 
 def _read(path: Path) -> bytes | None:
@@ -103,19 +112,22 @@ def _restore(path: Path, content: bytes | None) -> None:
     if content is None:
         path.unlink(missing_ok=True)
     else:
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
 
 
-def _run_planner(
-    adapter: Adapter, prompt: str, repo: Path, timeout: float, plan_path: Path
-) -> AgentResult:
-    """Run the planner and reject any change it made to HEAD, the tree or the plan file."""
+def _run_planner(adapter: Adapter, prompt: str, repo: Path, timeout: float) -> AgentResult:
+    """Run the planner and reject any change it made to HEAD, the tree or a plan file."""
     before = head(repo)
-    plan_before = _read(plan_path)
+    plans_before = {rel: _read(repo / rel) for rel in PLAN_PATHS}
     result = adapter.run(prompt, repo, timeout)
-    if _read(plan_path) != plan_before:
-        _restore(plan_path, plan_before)
-        raise _Stop(EXIT_FAILED, f"The planner changed {PLAN_FILENAME}; restored it. No plan.")
+    changed_plans = [rel for rel, content in plans_before.items() if _read(repo / rel) != content]
+    if changed_plans:
+        for rel in changed_plans:
+            _restore(repo / rel, plans_before[rel])
+        raise _Stop(
+            EXIT_FAILED, f"The planner changed {', '.join(changed_plans)}; restored it. No plan."
+        )
     after = head(repo)
     if after != before:
         raise _Stop(EXIT_FAILED, f"HEAD moved from {before} to {after}: the planner committed.")
@@ -149,7 +161,11 @@ class _Target:
 def _target(repo: Path, milestone_id: str | None, roadmap: str | None = None) -> _Target:
     roadmap_path = resolve_roadmap(repo, roadmap)
     if roadmap_path is None:
-        missing = "No docs/ROADMAP.md or ROADMAP.md" if roadmap is None else f"No {roadmap}"
+        missing = (
+            "No .agent/ROADMAP.md, docs/ROADMAP.md or ROADMAP.md"
+            if roadmap is None
+            else f"No {roadmap}"
+        )
         raise _Stop(EXIT_STOPPED, f"{missing} in {repo}.")
     text = roadmap_path.read_text(encoding="utf-8")
     milestone = _select(parse_roadmap(text), milestone_id)
@@ -194,11 +210,11 @@ def _run_plan(
     timeout: float,
 ) -> int:
     date = today or datetime.date.today().isoformat()
-    plan_path = repo / PLAN_FILENAME
+    plan_path = repo / PLAN_FILE
     try:
         target = _target(repo, milestone_id, roadmap)
         milestone = target.milestone
-        _check_existing_plan(plan_path)
+        _check_existing_plan(repo)
         dirty = dirty_paths(repo)
         if dirty:
             listing = "".join(f"\n  {p}" for p in dirty)
@@ -217,7 +233,7 @@ def _run_plan(
         current = prompt
         errors: list[str] = []
         for attempt in range(1, ATTEMPTS + 1):
-            result = _run_planner(adapter, current, repo, timeout, plan_path)
+            result = _run_planner(adapter, current, repo, timeout)
             text = assemble_plan(result.text, header)
             errors = validate_plan(text, milestone.id)
             if not errors:
@@ -229,6 +245,7 @@ def _run_plan(
         if errors:
             raise _Stop(EXIT_FAILED, f"No valid plan after {ATTEMPTS} attempts. Nothing written.")
 
+        plan_path.parent.mkdir(parents=True, exist_ok=True)
         with plan_path.open("w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         ensure_excluded(repo)
@@ -236,7 +253,7 @@ def _run_plan(
             updated = set_milestone_status(target.roadmap_text, milestone.id, "pending")
             save_roadmap(target.roadmap_path, updated)
         plan = parse_plan(text)
-        say(out, f"Wrote {PLAN_FILENAME}: {plan.title} ({len(plan.steps)} steps)")
+        say(out, f"Wrote {PLAN_FILE}: {plan.title} ({len(plan.steps)} steps)")
         for step in plan.steps:
             say(out, f"  {step.number}. {step.message} [{step.size}]")
         say(out, "Review the plan, then run `baton next`.")

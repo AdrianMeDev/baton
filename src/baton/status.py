@@ -9,13 +9,29 @@ from typing import TextIO
 
 from baton.config import ConfigError, find_config_path, load_config
 from baton.gate import GateResult, check_gate
-from baton.git import PLAN_FILENAME, GitError
+from baton.git import GitError
 from baton.limits import LimitStateError, LimitStore
-from baton.plan import Plan, PlanError, Step, first_open_step, load_plan, pending_step
+from baton.plan import (
+    PLAN_FILE,
+    Plan,
+    PlanError,
+    Step,
+    find_plan,
+    first_open_step,
+    load_plan,
+    pending_step,
+)
 from baton.roadmap import RoadmapError, find_roadmap, load_roadmap
 from baton.worktree import find_worktree
 
-SYMBOLS = {"open": "[ ]", "pending": "[~]", "done": "[x]", "skipped": "[-]"}
+SYMBOLS = {
+    "open": "[ ]",
+    "pending": "[~]",
+    "done": "[x]",
+    "skipped": "[-]",
+    "coach": "[c]",
+    "blocked": "[!]",
+}
 
 
 def _milestone_line(plan: Plan, root: Path) -> str:
@@ -34,7 +50,10 @@ def _milestone_line(plan: Plan, root: Path) -> str:
 
 
 def _step_line(step: Step, total: int) -> str:
-    size = f" ({step.size})" if step.size else ""
+    parts = [step.size] if step.size else []
+    if step.risk:
+        parts.append(f"risk {step.risk.split()[0]}")
+    size = f" ({', '.join(parts)})" if parts else ""
     return f"  {SYMBOLS[step.status]} {step.number}/{total} {step.message}{size}"
 
 
@@ -70,9 +89,9 @@ def _gate_lines(plan: Plan, root: Path) -> list[str]:
 def _plan_status(root: Path, out: TextIO | None = None) -> int:
     """Print the status of the plan in ``root``. Exit 0, or 1 for an unreadable plan."""
     out = sys.stdout if out is None else out
-    path = root / PLAN_FILENAME
-    if not path.is_file():
-        print(f"No {PLAN_FILENAME} in {root}. Create one with /plan-commits.", file=out)
+    path = find_plan(root)
+    if path is None:
+        print(f"No {PLAN_FILE} in {root}. Create one with /plan-commits.", file=out)
         return 0
     try:
         plan = load_plan(path)
@@ -81,14 +100,15 @@ def _plan_status(root: Path, out: TextIO | None = None) -> int:
         return 1
 
     worktree = find_worktree(root, plan)
-    if worktree is not None and (worktree / PLAN_FILENAME).is_file():
+    lead_path = find_plan(worktree) if worktree is not None else None
+    if worktree is not None and lead_path is not None:
         try:
-            lead = load_plan(worktree / PLAN_FILENAME)
+            lead = load_plan(lead_path)
         except (PlanError, OSError, UnicodeDecodeError) as exc:
-            print(f"Cannot read {worktree / PLAN_FILENAME}: {exc}", file=out)
+            print(f"Cannot read {lead_path}: {exc}", file=out)
             return 1
         print(f"Plan: milestone worktree {worktree} (leads)", file=out)
-        if (worktree / PLAN_FILENAME).read_bytes() != path.read_bytes():
+        if lead_path.read_bytes() != path.read_bytes():
             print(
                 f"Warning: {path} differs from the worktree copy; the worktree copy is shown.",
                 file=out,

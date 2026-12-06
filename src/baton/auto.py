@@ -21,7 +21,6 @@ from baton.autostate import AutoStateError, AutoStore
 from baton.autowait import wait_for_reset
 from baton.config import Config, ConfigError, find_config_path, load_config
 from baton.git import (
-    PLAN_FILENAME,
     GitError,
     current_branch,
     dirty_paths,
@@ -47,7 +46,16 @@ from baton.next import (
     run_next_command,
 )
 from baton.notify import notify
-from baton.plan import Plan, PlanError, Step, parse_plan
+from baton.plan import (
+    UNFINISHED,
+    Plan,
+    PlanError,
+    Step,
+    find_plan,
+    hand_back_text,
+    parse_plan,
+    plan_name,
+)
 from baton.planner import run_plan_command
 from baton.pr import run_pr
 from baton.roadmap import (
@@ -152,17 +160,17 @@ def ff_base(repo: Path, plan: Plan) -> str | None:
 
 
 def _read_plan(repo: Path) -> Plan | None:
-    path = repo / PLAN_FILENAME
-    return parse_plan(path.read_text(encoding="utf-8")) if path.is_file() else None
+    path = find_plan(repo)
+    return parse_plan(path.read_text(encoding="utf-8")) if path is not None else None
 
 
 def _unfinished(plan: Plan) -> Step | None:
     """The first step that is still open or waiting for its commit to be confirmed."""
-    return next((s for s in plan.steps if s.status in ("open", "pending")), None)
+    return next((s for s in plan.steps if s.status in UNFINISHED), None)
 
 
 def _is_open(plan: Plan | None) -> bool:
-    return plan is not None and any(s.status in ("open", "pending") for s in plan.steps)
+    return plan is not None and any(s.status in UNFINISHED for s in plan.steps)
 
 
 def run_milestone(
@@ -192,9 +200,9 @@ def run_milestone(
             other = plan.milestone.roadmap
             if other is not None and other != rel:
                 return stop(
-                    f"{PLAN_FILENAME} belongs to {other}, not {rel}; finish it with `baton auto` "
-                    "or remove it first",
-                    next_action=f"remove {PLAN_FILENAME} or run `baton auto` without --roadmap",
+                    f"{plan_name(repo)} belongs to {other}, not {rel}; finish it with "
+                    "`baton auto` or remove it first",
+                    next_action=f"remove {plan_name(repo)} or run `baton auto` without --roadmap",
                 )
         if not _adoptable(repo, plan, roadmap):
             plan = _plan_next(repo, hooks, out, stop_requested, budget, roadmap)
@@ -211,6 +219,13 @@ def run_milestone(
             step = _unfinished(plan)
             if step is None:
                 break
+            if step.status in ("coach", "blocked"):
+                text = hand_back_text(step)
+                return stop(
+                    text.splitlines()[0].rstrip("."),
+                    milestone,
+                    next_action=text.splitlines()[-1].removeprefix("Next: "),
+                )
             if stop_requested():
                 return stop("stop requested", milestone, "recoverable")
             if (reason := budget.exceeded(hooks.now())) is not None:
@@ -232,7 +247,7 @@ def run_milestone(
                 return stop(
                     f"roadmap problem reported at step {step.number}",
                     milestone,
-                    next_action=f"fix docs/ROADMAP.md or {PLAN_FILENAME}, then {AGAIN}",
+                    next_action=f"fix {rel or 'the roadmap'} or {plan_name(repo)}, then {AGAIN}",
                 )
             if code == EXIT_BASE_FAILING:
                 at = ""
@@ -356,6 +371,7 @@ def _plan_next(
         return _stopped(
             f"no roadmap in {repo}", "", "needs-human", "create one with `baton roadmap`"
         )
+    roadmap_rel = roadmap_path.relative_to(repo).as_posix()
     roadmap = parse_roadmap(roadmap_path.read_text(encoding="utf-8"))
     milestone = next_milestone(roadmap)
     if milestone is None:
@@ -365,7 +381,7 @@ def _plan_next(
             "no open milestone whose dependencies are all done",
             "",
             "needs-human",
-            "check the milestone states and dependencies in docs/ROADMAP.md",
+            f"check the milestone states and dependencies in {roadmap_rel}",
         )
     while True:
         if stop_requested():
@@ -394,16 +410,16 @@ def _plan_next(
                 "roadmap problem reported by the planner",
                 milestone.id,
                 "needs-human",
-                f"fix docs/ROADMAP.md, then {AGAIN}",
+                f"fix {roadmap_rel}, then {AGAIN}",
             )
         return _stopped(f"planning failed (exit code {code})", milestone.id, "recoverable", AGAIN)
     plan = _read_plan(repo)
     if not _is_open(plan):
         return _stopped(
-            f"planning left no open steps in {PLAN_FILENAME}",
+            f"planning left no open steps in {plan_name(repo)}",
             milestone.id,
             "needs-human",
-            f"check the milestone in docs/ROADMAP.md, then {AGAIN}",
+            f"check the milestone in {roadmap_rel}, then {AGAIN}",
         )
     assert plan is not None
     return plan

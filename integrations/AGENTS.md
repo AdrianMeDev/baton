@@ -22,9 +22,9 @@ Follow <project conventions, source and test locations, and files to avoid editi
   Preserve partial work from earlier attempts and cover the behavior with the requested tests.
 - Use the step's Verify command to check your work locally. Report the checks you ran and their
   outcomes. Baton runs the original Verify command from the working tree and records the result.
-- Leave `.agent-plan.md` and Git state to baton and the operator. Change a tracked roadmap only
-  when the assigned step calls for it. If the roadmap makes the step impossible, reply with
-  `BATON-ROADMAP-PROBLEM: <reason>` and stop.
+- Leave the plan (`.agent/plan.md`, legacy `.agent-plan.md`) and Git state to baton and the
+  operator. Change a tracked roadmap only when the assigned step calls for it. If the roadmap
+  makes the step impossible, reply with `BATON-ROADMAP-PROBLEM: <reason>` and stop.
 - For a planning or independent review task, work read-only and return the format requested
   in the baton prompt.
 

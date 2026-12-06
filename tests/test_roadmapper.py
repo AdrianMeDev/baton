@@ -140,6 +140,19 @@ def test_existing_roadmap_is_never_overwritten(repo):
     assert (repo / "ROADMAP.md").read_text() == "# mine\n"
 
 
+def test_existing_agent_roadmap_is_never_overwritten(repo):
+    (repo / ".agent").mkdir()
+    (repo / ".agent" / "ROADMAP.md").write_text("# mine\n")
+    planner = Planner(QUESTIONS)
+
+    code, out = run(repo, planner)
+
+    assert code == EXIT_STOPPED
+    assert ".agent/ROADMAP.md already exists" in out
+    assert planner.prompts == []
+    assert not (repo / "docs").exists()
+
+
 def test_commit_flag_commits_the_roadmap_and_leaves_a_clean_tree(repo):
     code, out = run(repo, Planner("none", VALID_ROADMAP), commit=True)
 
@@ -367,7 +380,7 @@ def test_after_roadmap_baton_plan_selects_the_first_milestone(repo):
     out = io.StringIO()
 
     assert run_plan(repo, fixed_planner(text), out, today="2026-11-19") == EXIT_OK, out.getvalue()
-    assert parse_plan((repo / ".agent-plan.md").read_text()).milestone.id == "M0"
+    assert parse_plan((repo / ".agent/plan.md").read_text()).milestone.id == "M0"
 
 
 def fixed_planner(text: str):

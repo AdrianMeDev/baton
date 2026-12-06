@@ -103,3 +103,53 @@ def test_worktree_add_creates_missing_parents(repo: Path, tmp_path_factory) -> N
     target = tmp_path_factory.mktemp("wt") / "deep" / "dir"
     worktree_add(repo, target, "feature/x", create=True)
     assert (target / "a.txt").is_file()
+
+
+def _plan_at(repo: Path, rel: str) -> None:
+    for old in (".agent-plan.md", ".agent/plan.md"):
+        (repo / old).unlink(missing_ok=True)
+    (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+    (repo / rel).write_text(PLAN, encoding="utf-8")
+
+
+@pytest.mark.parametrize("rel", [".agent/plan.md", ".agent-plan.md"])
+def test_copy_and_mirror_use_the_plan_location(repo: Path, rel: str) -> None:
+    _plan_at(repo, rel)
+    path, _ = ensure_worktree(repo, parse_plan(PLAN))
+    assert (path / rel).read_text(encoding="utf-8") == PLAN
+    (path / rel).write_text("changed\n", encoding="utf-8")
+    mirror_plan(path, repo)
+    assert (repo / rel).read_text(encoding="utf-8") == "changed\n"
+
+
+def test_creation_copies_glossary_and_adrs(repo: Path) -> None:
+    (repo / ".agent" / "adr").mkdir(parents=True)
+    (repo / ".agent" / "GLOSSARY.md").write_text("terms\n", encoding="utf-8")
+    (repo / ".agent" / "adr" / "0001-x.md").write_text("adr\n", encoding="utf-8")
+    (repo / ".agent" / "notes.md").write_text("## 2026-01-01 mine\n- x\n", encoding="utf-8")
+    path, _ = ensure_worktree(repo, parse_plan(PLAN))
+    assert (path / ".agent" / "GLOSSARY.md").read_text(encoding="utf-8") == "terms\n"
+    assert (path / ".agent" / "adr" / "0001-x.md").is_file()
+    assert not (path / ".agent" / "notes.md").exists()
+
+
+def test_mirror_appends_worktree_notes_without_touching_user_notes(repo: Path) -> None:
+    mine = "## 2026-01-01 mine\n- keep\n"
+    (repo / ".agent").mkdir(exist_ok=True)
+    (repo / ".agent" / "notes.md").write_text(mine, encoding="utf-8")
+    path, _ = ensure_worktree(repo, parse_plan(PLAN))
+    entry = "## 2026-01-02 agent\n- **Where:** step 1\n- **Finding:** f\n- **Action:** none\n"
+    (path / ".agent").mkdir(exist_ok=True)
+    (path / ".agent" / "notes.md").write_text(entry, encoding="utf-8")
+    mirror_plan(path, repo)
+    mirror_plan(path, repo)
+    result = (repo / ".agent" / "notes.md").read_text(encoding="utf-8")
+    assert result.startswith(mine) and result.count("## 2026-01-02 agent") == 1
+
+
+def test_mirror_creates_notes_when_repo_has_none(repo: Path) -> None:
+    path, _ = ensure_worktree(repo, parse_plan(PLAN))
+    (path / ".agent").mkdir(exist_ok=True)
+    (path / ".agent" / "notes.md").write_text("## 2026-01-02 a\n- x\n", encoding="utf-8")
+    mirror_plan(path, repo)
+    assert (repo / ".agent" / "notes.md").read_text(encoding="utf-8") == "## 2026-01-02 a\n- x\n"

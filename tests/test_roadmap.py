@@ -138,6 +138,9 @@ def test_find_roadmap(tmp_path: Path):
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "ROADMAP.md").write_text("x")
     assert find_roadmap(tmp_path) == tmp_path / "docs" / "ROADMAP.md"
+    (tmp_path / ".agent").mkdir()
+    (tmp_path / ".agent" / "ROADMAP.md").write_text("x")
+    assert find_roadmap(tmp_path) == tmp_path / ".agent" / "ROADMAP.md"
 
 
 def test_section_text_matches_heading_prefix():
@@ -325,3 +328,10 @@ def test_resolve_roadmap_accepts_a_symlink_inside_the_checkout(tmp_path: Path) -
     (tmp_path / "real.md").write_text("# Roadmap: x\n")
     (tmp_path / "alias.md").symlink_to(tmp_path / "real.md")
     assert resolve_roadmap(tmp_path, "alias.md") == tmp_path / "alias.md"
+
+
+@pytest.mark.parametrize("marker", ["c", "!"])
+def test_roadmap_rejects_plan_only_markers(marker: str):
+    text = read("bad_marker.md").replace("[?]", f"[{marker}]")
+    with pytest.raises(RoadmapError, match="invalid milestone heading"):
+        parse_roadmap(text)

@@ -25,7 +25,7 @@ def test_no_arguments_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
 
 def test_status_command_without_plan(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["status", "--path", str(tmp_path)]) == 0
-    assert "No .agent-plan.md" in capsys.readouterr().out
+    assert "No .agent/plan.md" in capsys.readouterr().out
 
 
 def test_status_from_a_linked_worktree_reads_the_main_checkout(
@@ -330,7 +330,7 @@ def test_status_uses_explicit_config_and_shows_agents_without_plan(tmp_path, cap
     config.write_text(CONFIG)
     assert main(["--config", str(config), "status", "--path", str(tmp_path)]) == 0
     out = capsys.readouterr().out
-    assert "fake: available" in out and "No .agent-plan.md" in out
+    assert "fake: available" in out and "No .agent/plan.md" in out
 
 
 def test_next_accepts_commit_flag() -> None:
@@ -401,15 +401,15 @@ def test_plan_dry_run_prints_prompt_and_writes_nothing(plan_sample, capsys):
     assert "Milestone: M1 – Widgets" in out
     assert "Tier M, agent planner (claude)" in out
     assert "### M1 [ ] Widgets" in out
-    assert not (repo / ".agent-plan.md").exists()
+    assert not (repo / ".agent/plan.md").exists()
     assert _git(repo, "status", "--porcelain") == ""
 
 
 def test_plan_writes_a_valid_plan(plan_sample, capsys):
     repo, config = plan_sample
     assert _plan(repo, config, "--milestone", "M1", "--timeout", "30") == 0
-    assert "Wrote .agent-plan.md" in capsys.readouterr().out
-    plan = parse_plan((repo / ".agent-plan.md").read_text(encoding="utf-8"))
+    assert "Wrote .agent/plan.md" in capsys.readouterr().out
+    plan = parse_plan((repo / ".agent/plan.md").read_text(encoding="utf-8"))
     assert plan.milestone.id == "M1"
     assert len(plan.steps) == 3
 

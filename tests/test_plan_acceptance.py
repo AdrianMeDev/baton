@@ -96,7 +96,7 @@ def test_valid_plan_for_example_roadmap_is_accepted_by_next(repo: Path, tmp_path
     assert "### M1 [ ] First milestone" in planner.prompts[0]
     assert "M2 [ ] Second milestone" not in planner.prompts[0]
 
-    plan = parse_plan((repo / ".agent-plan.md").read_text(encoding="utf-8"))
+    plan = parse_plan((repo / ".agent/plan.md").read_text(encoding="utf-8"))
     assert plan.title == "Alpha"
     assert plan.milestone.id == "M1"
     assert [s.size for s in plan.steps] == ["S", "S", "S"]
@@ -121,5 +121,5 @@ def test_invalid_plan_is_rejected_twice_and_leaves_no_plan(repo: Path):
     assert run_plan(repo, planner, out, today="2026-11-19") == EXIT_FAILED
     assert len(planner.prompts) == 2
     assert "step 2: missing '**Verify:**'" in planner.prompts[1]
-    assert not (repo / ".agent-plan.md").exists()
+    assert not (repo / ".agent/plan.md").exists()
     assert "No valid plan after 2 attempts" in out.getvalue()

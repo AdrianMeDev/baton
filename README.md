@@ -1,6 +1,6 @@
 # baton
 
-Command-line tool that distributes the steps of a commit plan (`.agent-plan.md`) across several
+Command-line tool that distributes the steps of a commit plan (`.agent/plan.md`) across several
 coding agent CLIs (Claude Code, Codex, Antigravity, pi). See `docs/ROADMAP.md` for the plan.
 
 ## Quick start
@@ -292,7 +292,7 @@ baton status [--path DIR]
 ```
 
 Read-only overview of the repository in `DIR` (default: current directory): the milestone from
-`docs/ROADMAP.md`, all steps of `.agent-plan.md` with their markers, the current and next step, and
+the roadmap, all steps of the plan with their markers and Size/Risk, the current and next step, and
 the commit gate. If the previous step is implemented (`[~]`) but not committed, the gate is blocked
 and `status` prints the `git add -A` / `git commit -m "<message>"` hint. If it is already committed,
 `status` reports that the step can be marked `[x]`; it never modifies any file. Exit code 0, or 1 for
@@ -310,7 +310,8 @@ baton roadmap [idea] [--from FILE] [--path DIR] [--agent NAME] [--tier {S,M,L}] 
 Turns an idea into `docs/ROADMAP.md` headless, like `/plan-roadmap`. Pass the idea as text or
 with `--from FILE`.
 
-1. **Check.** An existing `docs/ROADMAP.md` or `ROADMAP.md` is never overwritten. With `--commit`
+1. **Check.** An existing `.agent/ROADMAP.md`, `docs/ROADMAP.md` or `ROADMAP.md` is never
+   overwritten. With `--commit`
    the working tree must be clean, because the roadmap is committed with `git add -A`.
 2. **Questions.** The `plan_roadmap` route (tier `L` unless `--tier` is given) reads the idea and
    a read-only project summary (README, docs, manifests, file list, `git log`) and may ask up to
@@ -395,15 +396,16 @@ providers and uses their quota; use `--dry-run` and `--max-batches` to see and l
 baton plan [--path DIR] [--milestone ID] [--roadmap PATH] [--agent NAME] [--tier {S,M,L}] [--timeout S] [--dry-run]
 ```
 
-Plans a roadmap milestone headless, like `/plan-commits`, and writes `.agent-plan.md` for
+Plans a roadmap milestone headless, like `/plan-commits`, and writes `.agent/plan.md` for
 `baton next`.
 
-1. **Select.** baton reads `docs/ROADMAP.md` (or `ROADMAP.md`; `--roadmap PATH` names another file
+1. **Select.** baton reads `.agent/ROADMAP.md`, else `docs/ROADMAP.md`, else `ROADMAP.md` (`--roadmap PATH` names another file
    inside the checkout, e.g. `docs/AUDIT.md`) and takes the first `[ ]`
    milestone whose dependencies are all `[x]`, or the one named by `--milestone`. A done,
    skipped or blocked milestone stops the run.
-2. **Check.** An existing `.agent-plan.md` with open or pending steps is never replaced; a plan
-   with only done/skipped steps is. The working tree must be clean (ignoring `.agent-plan.md`).
+2. **Check.** An existing `.agent/plan.md` or legacy `.agent-plan.md` with open or pending steps is
+   never replaced; a plan with only done/skipped steps is. The working tree must be clean (ignoring
+   `.agent/` and `.agent-plan.md`).
 3. **Plan.** The `plan_commits` route runs in the repo root. The tier comes from `--tier`, the
    milestone's `Size`, or `M` in that order; `--agent` selects a named agent. The prompt carries
    the plan-commits rules (one step = one commit, 3–8 steps, Verify and Size per step), the
@@ -414,12 +416,12 @@ Plans a roadmap milestone headless, like `/plan-commits`, and writes `.agent-pla
    1..n, all `[ ]`, Conventional Commits messages, Why/Changes/Done when/Verify, Size S/M/L,
    `## Goal`, matching milestone. If it fails, the planner gets the errors once more. A second
    failure stops without writing a plan.
-5. **Write.** baton writes `.agent-plan.md`, adds it to `.git/info/exclude`, and sets an
+5. **Write.** baton writes `.agent/plan.md`, adds `.agent/` to `.git/info/exclude`, and sets an
    untracked roadmap's milestone to `[~]`. For a tracked roadmap the plan's first and last steps
    change the milestone status in their commits.
 
 The planner must not change anything: a moved HEAD, a changed working tree or a written
-`.agent-plan.md` rejects the run (the plan file is restored; other edits stay for you to review).
+plan file (either location) rejects the run (the plan file is restored; other edits stay for you to review).
 Exit code 0 means a plan was written. Exit code 1 indicates a planner, validation, config or
 roadmap error. Exit code 2 means nothing was started: no roadmap, no plannable milestone, an
 unfinished plan or a dirty tree. `--timeout` (default 1800 s) limits each planner call;
@@ -523,7 +525,7 @@ branch (e.g. `main`) with an `origin` remote; a dirty or diverged base is a stop
 - **Waiting:** when every agent of a route is in cooldown, baton waits for the earliest reset
   (sleeping in chunks of at most five minutes and re-reading the cooldowns, so `baton recheck`
   ends the wait early). After a quota stop the step continues from its partial diff.
-- **Resuming:** just run `baton auto` again. The position is derived from `.agent-plan.md`, the
+- **Resuming:** just run `baton auto` again. The position is derived from the plan file, the
   roadmap, git and `~/.local/state/baton/auto.json`; a step recorded as in progress continues from
   its partial diff. Plain `baton next` still refuses a dirty tree with an open step.
 - **Stop rules:** a step failed after escalation, a failing `Baseline:` ("base already failing",
@@ -575,7 +577,7 @@ who knows the URL, so choose an unguessable one.
 By default baton stops for your commit. Three opt-in flags change that:
 
 - `--commit` commits a step that passed Verify and review with the plan's commit message and
-  marks it `[x] – <hash>`. `.agent-plan.md` is never staged, git hooks run normally, and the
+  marks it `[x] – <hash>`. `.agent/` is never staged, git hooks run normally, and the
   commit uses your git identity. Before the first step baton creates (or switches to) the branch
   `baton/m<n>-<milestone-slug>` from the current HEAD; plans without a milestone use
   `baton/<plan-title-slug>`. Switching needs a clean tree (exit 2 otherwise). With a tracked
@@ -732,7 +734,7 @@ the plan once instead of stopping the run.
   step and the partial diff. Configs without `[routes.*]` skip repair. A problem reported by the
   roadmap planner (`baton plan`) is not repaired.
 - **What may change.** Only the problem step and the steps after it: extend, insert or split.
-  baton, not the agent, writes `.agent-plan.md`, and only after validating the reply. Steps
+  baton, not the agent, writes the plan file, and only after validating the reply. Steps
   before the problem step, the header and all `baton-evidence` log lines stay byte-identical.
   Replaced steps are open, numbered without gaps, have a Conventional Commits message and
   non-empty Why, Changes, Done when and Verify, and the plan has at most 12 steps (the 3–8 limit
@@ -752,11 +754,30 @@ the plan once instead of stopping the run.
 
 ### Plan format
 
-baton reads and writes `.agent-plan.md` and `docs/ROADMAP.md` in the format of the `/plan-commits`,
-`/next` and `/plan-roadmap` skills. Step markers are `[ ]` open, `[~] (on <hash>)` implemented and
-waiting for the commit, `[x] – <hash>` committed, `[-]` skipped. Writes are in place (markers, hash
+baton reads and writes the files of the `/plan-commits`, `/next`, `/plan-roadmap` and `/next-all`
+skills (layout from `agent-workspace`):
+
+- **Plan:** `.agent/plan.md`. A legacy `.agent-plan.md` in the repository root is still read; when
+  both exist `.agent/plan.md` wins. baton never moves or deletes the legacy file, and an open plan
+  in either location blocks `baton plan`. `.agent/` is added to `.git/info/exclude`, is ignored by
+  the commit gate and is never staged.
+- **Roadmap:** `.agent/ROADMAP.md`, then `docs/ROADMAP.md`, then `ROADMAP.md`. `baton roadmap`
+  still writes `docs/ROADMAP.md` and refuses when any of the three exists.
+- **Notes, glossary, ADRs:** implementing agents read `.agent/GLOSSARY.md` and `.agent/adr/` when
+  they exist and work test-first. In `baton auto` worktrees baton copies the plan, glossary and ADRs
+  in and appends new `## ` entries of the worktree's `.agent/notes.md` to the main checkout's file.
+
+Step markers are `[ ]` open, `[~] (on <hash>)` implemented and
+waiting for the commit, `[x] – <hash>` committed, `[-]` skipped, plus two that only the skills write:
+`[c]` (coach mode, you implement the step) and `[!]` (blocked by `/next-all`). A `[c]` or `[!]`
+step before the first open step stops `baton next` and `baton auto` with `needs-human` and a
+`Next:` line; baton never writes either marker and counts them as unfinished. Writes are in place (markers, hash
 suffixes, Log and Changelog lines only), so hand edits survive. Each step may carry an optional
-`- **Size:** S|M|L` bullet; unknown bullets are ignored. An optional header line
+`- **Size:** S|M|L` bullet (required in plans from `baton plan`; it routes the step) and an optional
+`- **Risk:** low|medium|high – <reason>` bullet (shown by `status` and `next`, listed under Open in
+the pull request when `high`; a malformed value is a validation error, it never changes routing);
+unknown bullets are ignored. If a step changes files outside its **Changes**, `baton next` prints a
+warning and adds a Log line; it does not stop. An optional header line
 ``Baseline: `<command>` `` names the project's full check, which must already pass on the base
 commit (see [`baton next`](#baton-next)); an optional `Verify-Timeout: 30m` header line (and a
 `Verify-Timeout` step bullet) sets the Verify timeout; `baton plan` asks the planner for it. Structural errors (no `## Steps`, unknown
@@ -772,13 +793,13 @@ baton automates coding agents; it is not a sandbox.
   are confined by its `--sandbox workspace-write`. Claude is restricted by permission flags
   (edits allowed, Bash allowed, `git` denied), agy by `--mode accept-edits` and rules that allow
   commands but deny `git`; pi has no such restriction.
-- **Guards, not isolation.** baton checks that HEAD did not move, that `.agent-plan.md` is
+- **Guards, not isolation.** baton checks that HEAD did not move, that the plan file is
   unchanged and that the working tree matches what was verified. These checks detect many
   mistakes; they do not stop an agent from reading or changing files elsewhere on your machine.
 - **Read-only roles.** Planning and review run with the read-only mode of Claude, Codex and agy
   (agy also gets deny rules for commands and file writes; see `docs/adapters.md`). pi has no read-only flag, so a pi planner or reviewer is unrestricted.
 - **Plan repair.** The repair agent uses the read-only planning mode (not for pi, see above) and
-  cannot write `.agent-plan.md`: baton restores the file if it changes and applies only a
+  cannot write the plan file: baton restores the file if it changes and applies only a
   validated reply. It can still rewrite the open steps that your implementing agents then follow,
   so repairs are bounded (open steps from the problem step on, at most 12 steps, one repair per
   step), written to the plan Log and listed in the pull request. Review them there.
@@ -827,8 +848,13 @@ the starting base branch. Run on the existing `baton/...` milestone branch or
 from the main checkout when that branch has a registered worktree. Baton uses
 the worktree's plan and leaves the main checkout on its current branch.
 
-The default command pushes the branch and creates a PR containing the goal,
-step dispositions, verification outcomes and independent review findings.
+The default command pushes the branch and creates a PR with the sections of
+`PR-FORMAT.md`: Summary (goal and one bullet per commit), Testing (each step's
+Verify command, identical commands once), Review (a table of critical, warning
+and informational findings per step, plus the critical and warning findings with
+`path:line`) and Open (skipped steps, plan repairs, `Risk: high` steps, entries of
+`.agent/notes.md` dated on or after the plan's `Created:` date, and the reasons
+that block automatic merge).
 Retries refresh the matching open PR; a matching merged revision is recognized.
 A closed unmerged PR must be reopened before retrying. If creation fails after
 push, run the same command again.

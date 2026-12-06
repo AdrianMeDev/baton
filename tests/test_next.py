@@ -265,7 +265,7 @@ def test_missing_plan(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q")
     code, out = run(tmp_path, FakeAdapter())
     assert code == EXIT_STOPPED
-    assert ".agent-plan.md" in out
+    assert ".agent/plan.md" in out
 
 
 @pytest.fixture(autouse=True)
@@ -1543,7 +1543,7 @@ def test_worktree_refuses_branch_checked_out_in_main(repo, git_identity) -> None
 
 def test_worktree_without_plan(tmp_path, git_identity) -> None:
     code, out = run(tmp_path, FakeAdapter(), worktree=True)
-    assert code == EXIT_STOPPED and ".agent-plan.md" in out
+    assert code == EXIT_STOPPED and ".agent/plan.md" in out
 
 
 def test_dry_run_with_worktree_shows_path_without_creating_it(repo, chain, git_identity) -> None:
@@ -2376,3 +2376,85 @@ def test_container_verify_only_warns(repo):
     assert code == EXIT_OK
     assert len(adapter.prompts) == 1
     assert "Warning: step 1's Verify is slow" in out
+
+
+def _move_plan_to_agent_dir(repo: Path) -> None:
+    (repo / ".agent").mkdir(exist_ok=True)
+    (repo / ".agent-plan.md").rename(repo / ".agent" / "plan.md")
+
+
+def test_plan_in_agent_dir_runs_and_stays_out_of_the_commit(repo, git_identity) -> None:
+    _move_plan_to_agent_dir(repo)
+    (repo / ".agent" / "notes.md").write_text("## 2026-11-19\n- n\n")
+    code, out = run(repo, FakeAdapter(action=edit), commit=True)
+    assert code == EXIT_OK, out
+    shown = subprocess.run(
+        ["git", "-C", str(repo), "show", "--name-only", "--format=", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert shown == ["new.txt"]
+    assert "[x]" in (repo / ".agent" / "plan.md").read_text()
+
+
+def test_untracked_notes_do_not_trip_the_commit_gate(repo) -> None:
+    _move_plan_to_agent_dir(repo)
+    (repo / ".agent" / "notes.md").write_text("n\n")
+    code, out = run(repo, FakeAdapter(action=edit))
+    assert code == EXIT_OK, out
+
+
+def test_agent_plan_wins_over_legacy_when_both_exist(repo, git_identity) -> None:
+    (repo / ".agent").mkdir()
+    (repo / ".agent" / "plan.md").write_text(
+        PLAN.format(s1="[ ]", verify="true").replace("feat: first", "feat: from-new")
+    )
+    adapter = FakeAdapter(action=edit)
+    code, out = run(repo, adapter)
+    assert code == EXIT_OK, out
+    assert "from-new" in adapter.prompts[0]
+    assert "[ ] feat: first" in (repo / ".agent-plan.md").read_text()
+
+
+@pytest.mark.parametrize(("marker", "word"), [("[c]", "coach"), ("[!]", "failed")])
+def test_coach_or_blocked_step_stops_without_changes(repo: Path, marker: str, word: str) -> None:
+    write_plan(repo, s1=marker)
+    before = (repo / ".agent-plan.md").read_text(encoding="utf-8")
+    adapter = FakeAdapter(action=edit)
+    code, out = run(repo, adapter)
+    assert code == EXIT_STOPPED
+    assert adapter.prompts == [] and not (repo / "new.txt").exists()
+    assert (repo / ".agent-plan.md").read_text(encoding="utf-8") == before
+    assert word in out and sum(line.startswith("Next:") for line in out.splitlines()) == 1
+
+
+def test_dry_run_reports_a_coach_step(repo: Path) -> None:
+    from baton.next import _dry_run
+
+    write_plan(repo, s1="[c]")
+    out = io.StringIO()
+    assert _dry_run(repo, None, out) == EXIT_STOPPED  # type: ignore[arg-type]
+    assert "[c]" in out.getvalue()
+
+
+def _touch_extra(repo: Path) -> None:
+    (repo / "listed.txt").write_text("x\n")
+    (repo / "extra.txt").write_text("y\n")
+
+
+def test_file_outside_changes_warns_and_logs_but_completes(repo: Path) -> None:
+    _plan_naming(repo, "listed.txt")
+    code, out = run(repo, FakeAdapter(action=_touch_extra))
+    assert code == EXIT_OK
+    assert "outside Changes: extra.txt" in out
+    plan = plan_of(repo)
+    assert plan.steps[0].status == "pending"
+    assert any("outside Changes: extra.txt" in line for line in plan.log)
+
+
+def test_only_listed_files_log_no_warning(repo: Path) -> None:
+    _plan_naming(repo, "listed.txt")
+    code, out = run(repo, FakeAdapter(action=lambda r: (r / "listed.txt").write_text("x\n")))
+    assert code == EXIT_OK and "outside Changes" not in out
+    assert not any("outside Changes" in line for line in plan_of(repo).log)

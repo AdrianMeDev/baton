@@ -12,6 +12,7 @@ MIN_STEPS = 3
 MAX_STEPS = 8
 
 COMMIT_TYPES = ("feat", "fix", "refactor", "test", "docs", "chore", "perf", "build", "ci")
+RISK_RE = re.compile(r"^(?:low|medium|high) [\u2013-] \S.*$")
 _COMMIT_RE = re.compile(rf"^(?:{'|'.join(COMMIT_TYPES)})(?:\([a-z0-9][a-z0-9._/-]*\))?!?: \S.*$")
 
 
@@ -96,6 +97,8 @@ def validate_plan(text: str, milestone_id: str) -> list[str]:
                 )
         if step.size is None:
             errors.append(f"{where}: '**Size:**' must be S, M or L")
+        if step.risk and not RISK_RE.match(step.risk):
+            errors.append(f"{where}: '**Risk:**' must be 'low|medium|high \u2013 <reason>'")
     return errors
 
 
