@@ -87,7 +87,9 @@ def milestone_report(repo: Path, text: str, notes_repo: Path | None = None) -> R
             raise PlanError(f"Step {step.number} commit is outside the milestone")
         covered.append(commit)
         subject = _git(repo, "log", "-1", "--format=%s", commit).strip()
-        summary.append(f"- `{commit[:7]}` {subject}" + (f" \u2013 {step.why}" if step.why else ""))
+        summary.append(
+            f"- `{commit[:7]}` {subject}" + (f" \u2013 {_code(step.why)}" if step.why else "")
+        )
         if step.risk.startswith("high"):
             open_items.append(
                 f"Step {step.number} Risk high: {step.risk.removeprefix('high').lstrip(' \u2013-')}"
@@ -147,6 +149,15 @@ def _repair_items(plan: Plan) -> list[str]:
     return items
 
 
+def _code(text: str) -> str:
+    """Render untrusted ``text`` as one inline code span (no markdown, links or mentions)."""
+    flat = " ".join(str(text).split())
+    longest = max((len(run) for run in re.findall(r"`+", flat)), default=0)
+    fence = "`" * (longest + 1)
+    pad = " " if flat.startswith("`") or flat.endswith("`") else ""
+    return f"{fence}{pad}{flat}{pad}{fence}"
+
+
 def _review_step(repo: Path, step: Step, item: object, commit: str) -> _StepReview:
     """Judge one step's recorded review evidence against its commit."""
     unknown = f"| {step.number} | unknown | unknown | unknown |"
@@ -174,7 +185,7 @@ def _review_step(repo: Path, step: Step, item: object, commit: str) -> _StepRevi
             where = f"{finding.get('path') or ''}:{finding.get('line') or ''}".strip(":")
             lines.append(
                 f"- Step {step.number} {finding['severity']}: "
-                f"{finding['message']}" + (f" (`{where}`)" if where else "")
+                f"{_code(finding['message'])}" + (f" ({_code(where)})" if where else "")
             )
         if finding["severity"] == "critical":
             blockers.append(f"Step {step.number}: critical finding")

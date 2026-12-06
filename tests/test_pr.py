@@ -115,7 +115,7 @@ def test_body_uses_pr_format_sections(tmp_path):
     assert _sections(report.body) == ["## Summary", "## Testing", "## Review", "## Open"]
     summary = report.body.split("## Testing")[0]
     assert "w" in summary
-    assert " step \u2013 w" in summary  # `<hash>` <commit subject> – <why>
+    assert " step \u2013 `w`" in summary  # `<hash>` <commit subject> – <why>
 
 
 def test_testing_and_review_show_verified_step(tmp_path):
@@ -259,9 +259,9 @@ def test_full_report_body_and_blockers_are_pinned(tmp_path):
     assert report.title == "Pinned"
     assert report.body == (
         "## Summary\nPin the report.\n\n"
-        f"- `{c1[:7]}` subject one – first\n"
-        f"- `{c2[:7]}` subject two – second\n"
-        f"- `{c4[:7]}` subject four – fourth\n\n"
+        f"- `{c1[:7]}` subject one – `first`\n"
+        f"- `{c2[:7]}` subject two – `second`\n"
+        f"- `{c4[:7]}` subject four – `fourth`\n\n"
         "## Testing\n"
         "- `true` → passed\n"
         "- `false` → unknown or failed\n\n"
@@ -271,9 +271,9 @@ def test_full_report_body_and_blockers_are_pinned(tmp_path):
         "| 1 | 1 | 2 | 1 |\n"
         "| 2 | unknown | unknown | unknown |\n"
         "| 4 | 0 | 0 | 0 |\n\n"
-        "- Step 1 critical: broken (`src/x.py:7`)\n"
-        "- Step 1 warning: odd (`a`)\n"
-        "- Step 1 warning: loose\n\n"
+        "- Step 1 critical: `broken` (`src/x.py:7`)\n"
+        "- Step 1 warning: `odd` (`a`)\n"
+        "- Step 1 warning: `loose`\n\n"
         "## Open\n"
         "- Step 3 skipped: feat: three\n"
         "- Step 4 Risk high: shared parser\n"
@@ -290,3 +290,37 @@ def test_full_report_body_and_blockers_are_pinned(tmp_path):
         "Step 2: missing or stale review evidence",
         "Step 4: checks unknown or failed",
     )
+
+
+def test_untrusted_text_is_rendered_as_code_spans(tmp_path):
+    from baton.config import AgentConfig
+    from baton.git import head
+    from baton.review import Finding, ReviewResult, candidate_tree, evidence_entry
+    from baton.verify import run_verify
+
+    git(tmp_path, "init")
+    (tmp_path / "a").write_text("base")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-m", "base")
+    base = head(tmp_path, short=False)
+    (tmp_path / "a").write_text("candidate")
+    message = "@octocat see [x](http://evil.test) <b>hi</b>`\nnext"
+    review = ReviewResult(
+        AgentConfig(name="reviewer", adapter="claude", command="claude"),
+        (Finding("warning", message, "@team/[p].py", 3),),
+    )
+    evidence = evidence_entry(
+        1, candidate_tree(tmp_path), base, run_verify("true", tmp_path, 10), review
+    )
+    git(tmp_path, "commit", "-am", "step")
+    commit = head(tmp_path)
+    text = PLAN.format(s1=f"[x] – {commit}", verify="true").replace("abc1234", base)
+    text = text.replace("### 2. [ ]", "### 2. [-]") + "- " + evidence + "\n"
+    text = text.replace("**Why:** w", "**Why:** ping @octocat [y](http://evil.test)", 1)
+    body = milestone_report(tmp_path, text).body
+
+    assert (
+        "- Step 1 warning: ``@octocat see [x](http://evil.test) <b>hi</b>` next`` "
+        "(`@team/[p].py:3`)" in body
+    )
+    assert "– `ping @octocat [y](http://evil.test)`" in body
