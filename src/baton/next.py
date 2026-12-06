@@ -381,6 +381,10 @@ def _run_verify(plan: Plan, step: Step, repo: Path, timeout: float) -> VerifyRes
                 result.passed,
                 result.timed_out,
             )
+    # A narrow step Verify must not let the step break the plan's wider Baseline.
+    wider = plan.baseline and _clean(plan.baseline) != _clean(step.verify)
+    if result.verified and result.passed and wider:
+        return run_verify(plan.baseline, repo, timeout)
     return result
 
 

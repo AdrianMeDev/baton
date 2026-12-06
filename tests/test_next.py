@@ -2270,16 +2270,60 @@ def test_green_baseline_is_cached_per_head(repo: Path) -> None:
     assert run(repo, failing)[0] == EXIT_FAILED  # step stays open, HEAD unchanged
     assert f"baseline passed at {head(repo)}" in " ".join(plan_of(repo).log)
     assert run(repo, FakeAdapter(action=edit))[0] == EXIT_OK
-    assert marker.read_text().count("x") == 1
+    # Once for the pre-step check of the cached HEAD, once after the green step Verify.
+    assert marker.read_text().count("x") == 2
 
 
 def test_dirty_resume_checks_the_committed_base(repo: Path) -> None:
     # Fails only while the partial diff is in the tree: must run against HEAD instead.
     with_baseline(repo, "test ! -e partial.txt")
     (repo / "partial.txt").write_text("wip\n")
-    code, _ = run(repo, FakeAdapter(action=edit), resume=True)
+
+    def finish(r: Path) -> None:
+        edit(r)
+        (r / "partial.txt").unlink()  # the step cleans up, so the post-step Baseline is green
+
+    code, _ = run(repo, FakeAdapter(action=finish), resume=True)
     assert code == EXIT_OK
     assert f"baseline passed at {head(repo)}" in " ".join(plan_of(repo).log)
+
+
+def test_baseline_red_after_green_step_verify_keeps_step_open(repo: Path) -> None:
+    with_baseline(
+        repo, "echo red-after; test ! -e new.txt"
+    )  # green on the base, red after the step
+    code, out = run(repo, FakeAdapter(action=edit))
+    assert code == EXIT_FAILED
+    assert plan_of(repo).steps[0].status == "open"
+    assert "red-after" in out
+    assert "verify failed" in plan_of(repo).log[-1]
+
+
+def test_baseline_red_after_green_step_verify_is_repaired(repo, repair_chain, routed_executions):
+    write_plan(repo, verify="true")  # narrow Verify; only the Baseline notices the breakage
+    with_baseline(repo, "echo base-red; test ! -e new.txt || test -e fixed.txt")
+    _, agents = repair_chain
+    agents["first"].action = edit
+    agents["second"].action = lambda r: (r / "fixed.txt").write_text("ok\n")
+    code, out = invoke_chain(repo, repair_chain)
+    assert code == EXIT_OK, out
+    assert "Attempting same-tier repair." in out
+
+
+def test_green_baseline_after_step_verify_passes(repo: Path) -> None:
+    with_baseline(repo, "true")
+    code, _ = run(repo, FakeAdapter(action=edit))
+    assert code == EXIT_OK
+    assert plan_of(repo).steps[0].status == "pending"
+
+
+def test_baseline_equal_to_step_verify_runs_once_after_the_step(repo: Path) -> None:
+    marker = repo.parent / f"{repo.name}-same"
+    command = f"echo x >> {marker}"
+    write_plan(repo, verify=command)
+    with_baseline(repo, command)
+    assert run(repo, FakeAdapter(action=edit))[0] == EXIT_OK
+    assert marker.read_text().count("x") == 2  # once on the base, once after the step
 
 
 def test_plan_without_baseline_logs_nothing_extra(repo: Path) -> None:
