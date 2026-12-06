@@ -2436,3 +2436,25 @@ def test_dry_run_reports_a_coach_step(repo: Path) -> None:
     out = io.StringIO()
     assert _dry_run(repo, None, out) == EXIT_STOPPED  # type: ignore[arg-type]
     assert "[c]" in out.getvalue()
+
+
+def _touch_extra(repo: Path) -> None:
+    (repo / "listed.txt").write_text("x\n")
+    (repo / "extra.txt").write_text("y\n")
+
+
+def test_file_outside_changes_warns_and_logs_but_completes(repo: Path) -> None:
+    _plan_naming(repo, "listed.txt")
+    code, out = run(repo, FakeAdapter(action=_touch_extra))
+    assert code == EXIT_OK
+    assert "outside Changes: extra.txt" in out
+    plan = plan_of(repo)
+    assert plan.steps[0].status == "pending"
+    assert any("outside Changes: extra.txt" in line for line in plan.log)
+
+
+def test_only_listed_files_log_no_warning(repo: Path) -> None:
+    _plan_naming(repo, "listed.txt")
+    code, out = run(repo, FakeAdapter(action=lambda r: (r / "listed.txt").write_text("x\n")))
+    assert code == EXIT_OK and "outside Changes" not in out
+    assert not any("outside Changes" in line for line in plan_of(repo).log)

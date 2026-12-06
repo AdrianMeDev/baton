@@ -384,6 +384,14 @@ def _run_verify(plan: Plan, step: Step, repo: Path, timeout: float) -> VerifyRes
     return result
 
 
+def _outside_changes(step: Step, dirty: list[str]) -> list[str]:
+    """Dirty paths not named under **Changes** (a named directory covers what lies below it)."""
+    named = changed_paths(step)
+    if not named:
+        return []
+    return [p for p in dirty if not any(p == n or p.startswith(n.rstrip("/") + "/") for n in named)]
+
+
 def _verify_timeout(plan: Plan, step: Step, flag: float) -> float:
     """The Verify timeout in seconds: the step's field, else the plan header's, else the flag."""
     for value in (step.verify_timeout, plan.verify_timeout):
@@ -730,6 +738,12 @@ def _run_next(
             step.number, candidate_tree(repo), head(repo, short=False), verify, review
         )
         changed = dirty_paths(repo)
+        extra = _outside_changes(step, changed)
+        if extra:
+            say(
+                out,
+                f"Warning: step {step.number} changed files outside Changes: {', '.join(extra)}",
+            )
         committed = None
         notice = None
         problem = None
@@ -760,6 +774,11 @@ def _run_next(
         text = plan_path.read_text(encoding="utf-8")
         text = append_log(text, evidence)
         text = set_step_status(text, step.number, "pending", after)
+        if extra:
+            text = append_log(
+                text,
+                f"{date}: step {step.number} changed files outside Changes: {', '.join(extra)}.",
+            )
         note = "implemented" if verify.verified else "implemented (no Verify command)"
         if repairs:
             note += f" after {repairs} repair attempts"
