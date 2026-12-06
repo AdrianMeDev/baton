@@ -42,7 +42,7 @@ Rules:
 - Implement ONLY this step. Do not start, prepare or anticipate any other step.
 - Do not run any git command that changes state (no commit, add, stash, reset, checkout, push).
   The user reviews and commits.
-- Do not edit `.agent-plan.md`; baton maintains it.
+- Do not edit the plan file (`.agent/plan.md` or `.agent-plan.md`); baton maintains it.
 - Include the tests this step asks for and follow the project's existing conventions.
 - Re-read the files you touch before editing; do not rely on assumptions.
 - If the step cannot be done as written, stop and explain why instead of widening the scope.
@@ -271,7 +271,7 @@ PLAN_RULES = (
     """\
 Rules:
 - Only plan. Do not edit, create or delete any file and do not run any git command that changes
-  state. baton writes `.agent-plan.md` from your reply.
+  state. baton writes `.agent/plan.md` from your reply.
 - Explore the repository read-only first: the affected code, existing patterns, tests and the
   project's commands (README, pyproject.toml, package.json, CLAUDE.md/AGENTS.md).
 - One step = one commit. Each step has one purpose, is small (ideally under ~200 changed lines

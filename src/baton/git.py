@@ -147,7 +147,7 @@ def ignored_paths(repo: Path, paths: list[str]) -> list[str]:
     return proc.stdout.splitlines()
 
 
-def ensure_excluded(repo: Path, pattern: str = PLAN_FILENAME) -> bool:
+def ensure_excluded(repo: Path, pattern: str = AGENT_DIR) -> bool:
     """Append ``pattern`` to ``.git/info/exclude`` unless listed; True if the file changed."""
     exclude = Path(_git(repo, "rev-parse", "--git-path", "info/exclude").strip())
     if not exclude.is_absolute():

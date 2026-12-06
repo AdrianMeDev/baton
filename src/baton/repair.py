@@ -1,6 +1,6 @@
 """Plan repair: an agent proposes replacement steps, baton validates and applies them.
 
-The agent never writes ``.agent-plan.md``. Its reply is parsed, checked against the current plan
+The agent never writes the plan file. Its reply is parsed, checked against the current plan
 and only then merged by baton.
 """
 

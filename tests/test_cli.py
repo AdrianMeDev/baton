@@ -401,15 +401,15 @@ def test_plan_dry_run_prints_prompt_and_writes_nothing(plan_sample, capsys):
     assert "Milestone: M1 – Widgets" in out
     assert "Tier M, agent planner (claude)" in out
     assert "### M1 [ ] Widgets" in out
-    assert not (repo / ".agent-plan.md").exists()
+    assert not (repo / ".agent/plan.md").exists()
     assert _git(repo, "status", "--porcelain") == ""
 
 
 def test_plan_writes_a_valid_plan(plan_sample, capsys):
     repo, config = plan_sample
     assert _plan(repo, config, "--milestone", "M1", "--timeout", "30") == 0
-    assert "Wrote .agent-plan.md" in capsys.readouterr().out
-    plan = parse_plan((repo / ".agent-plan.md").read_text(encoding="utf-8"))
+    assert "Wrote .agent/plan.md" in capsys.readouterr().out
+    plan = parse_plan((repo / ".agent/plan.md").read_text(encoding="utf-8"))
     assert plan.milestone.id == "M1"
     assert len(plan.steps) == 3
 

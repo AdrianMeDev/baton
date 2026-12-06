@@ -310,7 +310,8 @@ baton roadmap [idea] [--from FILE] [--path DIR] [--agent NAME] [--tier {S,M,L}] 
 Turns an idea into `docs/ROADMAP.md` headless, like `/plan-roadmap`. Pass the idea as text or
 with `--from FILE`.
 
-1. **Check.** An existing `docs/ROADMAP.md` or `ROADMAP.md` is never overwritten. With `--commit`
+1. **Check.** An existing `.agent/ROADMAP.md`, `docs/ROADMAP.md` or `ROADMAP.md` is never
+   overwritten. With `--commit`
    the working tree must be clean, because the roadmap is committed with `git add -A`.
 2. **Questions.** The `plan_roadmap` route (tier `L` unless `--tier` is given) reads the idea and
    a read-only project summary (README, docs, manifests, file list, `git log`) and may ask up to
@@ -395,15 +396,16 @@ providers and uses their quota; use `--dry-run` and `--max-batches` to see and l
 baton plan [--path DIR] [--milestone ID] [--roadmap PATH] [--agent NAME] [--tier {S,M,L}] [--timeout S] [--dry-run]
 ```
 
-Plans a roadmap milestone headless, like `/plan-commits`, and writes `.agent-plan.md` for
+Plans a roadmap milestone headless, like `/plan-commits`, and writes `.agent/plan.md` for
 `baton next`.
 
-1. **Select.** baton reads `docs/ROADMAP.md` (or `ROADMAP.md`; `--roadmap PATH` names another file
+1. **Select.** baton reads `.agent/ROADMAP.md`, else `docs/ROADMAP.md`, else `ROADMAP.md` (`--roadmap PATH` names another file
    inside the checkout, e.g. `docs/AUDIT.md`) and takes the first `[ ]`
    milestone whose dependencies are all `[x]`, or the one named by `--milestone`. A done,
    skipped or blocked milestone stops the run.
-2. **Check.** An existing `.agent-plan.md` with open or pending steps is never replaced; a plan
-   with only done/skipped steps is. The working tree must be clean (ignoring `.agent-plan.md`).
+2. **Check.** An existing `.agent/plan.md` or legacy `.agent-plan.md` with open or pending steps is
+   never replaced; a plan with only done/skipped steps is. The working tree must be clean (ignoring
+   `.agent/` and `.agent-plan.md`).
 3. **Plan.** The `plan_commits` route runs in the repo root. The tier comes from `--tier`, the
    milestone's `Size`, or `M` in that order; `--agent` selects a named agent. The prompt carries
    the plan-commits rules (one step = one commit, 3–8 steps, Verify and Size per step), the
@@ -414,12 +416,12 @@ Plans a roadmap milestone headless, like `/plan-commits`, and writes `.agent-pla
    1..n, all `[ ]`, Conventional Commits messages, Why/Changes/Done when/Verify, Size S/M/L,
    `## Goal`, matching milestone. If it fails, the planner gets the errors once more. A second
    failure stops without writing a plan.
-5. **Write.** baton writes `.agent-plan.md`, adds it to `.git/info/exclude`, and sets an
+5. **Write.** baton writes `.agent/plan.md`, adds `.agent/` to `.git/info/exclude`, and sets an
    untracked roadmap's milestone to `[~]`. For a tracked roadmap the plan's first and last steps
    change the milestone status in their commits.
 
 The planner must not change anything: a moved HEAD, a changed working tree or a written
-`.agent-plan.md` rejects the run (the plan file is restored; other edits stay for you to review).
+plan file (either location) rejects the run (the plan file is restored; other edits stay for you to review).
 Exit code 0 means a plan was written. Exit code 1 indicates a planner, validation, config or
 roadmap error. Exit code 2 means nothing was started: no roadmap, no plannable milestone, an
 unfinished plan or a dirty tree. `--timeout` (default 1800 s) limits each planner call;

@@ -232,7 +232,7 @@ def test_ensure_excluded_appends_once(repo: Path) -> None:
     exclude.write_text("# comment", encoding="utf-8")
     assert ensure_excluded(repo) is True
     assert ensure_excluded(repo) is False
-    assert exclude.read_text(encoding="utf-8") == "# comment\n.agent-plan.md\n"
+    assert exclude.read_text(encoding="utf-8") == "# comment\n.agent/\n"
 
 
 def test_fetch_ff_merge_and_worktree_remove(tmp_path: Path) -> None:

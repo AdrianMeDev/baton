@@ -138,6 +138,9 @@ def test_find_roadmap(tmp_path: Path):
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "ROADMAP.md").write_text("x")
     assert find_roadmap(tmp_path) == tmp_path / "docs" / "ROADMAP.md"
+    (tmp_path / ".agent").mkdir()
+    (tmp_path / ".agent" / "ROADMAP.md").write_text("x")
+    assert find_roadmap(tmp_path) == tmp_path / ".agent" / "ROADMAP.md"
 
 
 def test_section_text_matches_heading_prefix():

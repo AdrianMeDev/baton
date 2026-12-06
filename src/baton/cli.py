@@ -127,7 +127,7 @@ def build_parser() -> argparse.ArgumentParser:
     auto.add_argument(
         "--roadmap",
         metavar="PATH",
-        help="roadmap file inside the repository (default: docs/ROADMAP.md)",
+        help="roadmap file inside the repository (default: .agent/ROADMAP.md, docs/ or root)",
     )
     auto.add_argument("--max-steps", type=int, metavar="N", help="stop after N implemented steps")
     auto.add_argument("--max-hours", type=float, metavar="H", help="stop after H hours")
@@ -153,7 +153,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--path", default=".", metavar="DIR", help="repository root (default: current directory)"
     )
     plan = subparsers.add_parser(
-        "plan", help="plan the next open roadmap milestone headless into .agent-plan.md"
+        "plan", help="plan the next open roadmap milestone headless into .agent/plan.md"
     )
     plan.add_argument(
         "--path", default=".", metavar="DIR", help="repository root (default: current directory)"
@@ -164,7 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument(
         "--roadmap",
         metavar="PATH",
-        help="roadmap file inside the repository (default: docs/ROADMAP.md)",
+        help="roadmap file inside the repository (default: .agent/ROADMAP.md, docs/ or root)",
     )
     plan.add_argument("--agent", metavar="NAME", help="use a named agent from the config")
     plan.add_argument(
