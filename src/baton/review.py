@@ -13,7 +13,7 @@ from typing import Literal
 
 from baton.adapter import Adapter, AgentResult
 from baton.config import AgentConfig
-from baton.git import PLAN_FILENAME, _git
+from baton.git import DEFAULT_IGNORE, _git, is_ignored
 
 Severity = Literal["critical", "warning", "informational"]
 SEVERITIES = ("critical", "warning", "informational")
@@ -100,7 +100,7 @@ def review_context(repo: Path) -> str:
         "--binary",
         "--",
         ".",
-        f":(exclude){PLAN_FILENAME}",
+        *(f":(exclude){p.rstrip('/')}" for p in DEFAULT_IGNORE),
     )
     if len(patch) > MAX_DIFF_CHARS:
         marker = f"[baton: diff truncated, first {MAX_DIFF_CHARS} of {len(patch)} characters shown]"
@@ -109,7 +109,7 @@ def review_context(repo: Path) -> str:
     paths = _git(repo, "ls-files", "--others", "--exclude-standard", "-z")
     untracked = []
     for name in paths.split("\0"):
-        if not name or name == PLAN_FILENAME:
+        if not name or is_ignored(name):
             continue
         path = repo / name
         if path.is_symlink():
@@ -169,7 +169,7 @@ def candidate_tree(repo: Path) -> str:
 
         git("read-tree", "HEAD")
         git("add", "-A", "--", ".")
-        git("rm", "--cached", "--ignore-unmatch", "--", PLAN_FILENAME)
+        git("rm", "-r", "--cached", "--ignore-unmatch", "--", *DEFAULT_IGNORE)
         return git("write-tree")
 
 

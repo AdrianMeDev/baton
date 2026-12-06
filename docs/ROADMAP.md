@@ -1,5 +1,5 @@
 # Roadmap: baton – Plan-Schritte auf mehrere KI-Agenten verteilen
-Updated: 2026-11-19
+Updated: 2026-12-06
 
 ## Vision
 `baton` ist ein Kommandozeilen-Tool für private Projekte. Es verteilt die Arbeit aus `docs/ROADMAP.md` und `.agent-plan.md` je nach Schwierigkeit auf Claude Code, Codex, Antigravity (`agy`) und pi (lokal über Ollama oder per API, z. B. DeepSeek über OpenRouter). Ist ein Agent am Limit, übernimmt der nächste. Im **Auto-Modus** reicht eine Roadmap: baton plant jeden Meilenstein, setzt die Schritte um, committet, erstellt Pull Requests und macht weiter, bis die Roadmap erledigt ist.
@@ -40,6 +40,7 @@ Updated: 2026-11-19
 | 9 | Auto-Modus arbeitet in eigenem Git-Worktree | dein Arbeitsverzeichnis bleibt frei | im Hauptordner |
 | 10 | Bei Limit-Wechsel mit dem aktuellen Diff weitermachen | keine Arbeit geht verloren | Schritt zurücksetzen |
 | 11 | Für jeden Anbieter (claude, codex, agy, pi-API) gilt: ein Konto, baton rotiert nie selbst zwischen Konten, liest keine Tokens aus und startet nur die offiziellen CLIs. Du meldest dich bei Bedarf von Hand um, baton erkennt es per `recheck` | Nutzungsbedingungen (Umgehung von Limits per Programm gilt als Verstoß, manueller Wechsel nach Aussagen der Anbieter nicht) | automatische Konten-Rotation, Proxys mit Abo-Tokens |
+| 12 | Plan-Feld `Risk` (Blast Radius) ist optional und wird nur angezeigt; `Size` bleibt Pflicht und steuert das Routing | Skills nutzen `Risk`, baton braucht `Size`; erst Erfahrung sammeln, bevor `Risk` Review oder Merge beeinflusst | `Risk` ersetzt `Size` |
 
 ## Risks & unknowns
 | Risk | Impact | Mitigation |
@@ -153,11 +154,18 @@ Updated: 2026-11-19
 - **Depends on:** M10, M12
 - **Size:** L, ~7 commits
 
+### M16 [x] Skill-Sync
+- **Goal:** baton liest und schreibt dieselben Dateien wie die aktuellen Skills `plan-commits`, `next`, `plan-roadmap` und `next-all`, damit interaktiver und automatischer Betrieb wieder mischbar sind.
+- **Includes:** (1) Plan unter `.agent/plan.md`, `.agent-plan.md` nur noch als Lese-Fallback (keine automatische Verschiebung), `.agent/` in `info/exclude`; (2) Roadmap-Suche `.agent/ROADMAP.md` → `docs/ROADMAP.md` → `ROADMAP.md`, `baton roadmap` schreibt weiter `docs/ROADMAP.md`; (3) Marker `[c]` und `[!]` werden gelesen und stoppen mit `needs-human`, baton schreibt sie nie; (4) optionales Schritt-Feld `Risk: low|medium|high – <Grund>` in Parser, Plan-Prüfung und Planer-Prompt, `Size` bleibt Pflicht; (5) Implementierungs-Prompt: test-first, Begriffe aus `.agent/GLOSSARY.md` und `.agent/adr/` falls vorhanden, offene Punkte nach `.agent/notes.md`; (6) PR-Body im Aufbau von `PR-FORMAT.md` (Summary mit Commit-Liste, Testing, Review-Tabelle mit baton-Severities, Open mit `Risk: high`-Schritten und `notes.md`-Einträgen seit `Created:`); (7) Diff berührt Dateien außerhalb von **Changes** → Warnung im Log, kein Stopp; (8) `integrations/plan-commits/SKILL.md` mit dem aktuellen Skill abgeglichen, baton-Zusätze (`Size`, 3–8 Schritte, Verify vom Repo-Root) bleiben; README aktualisiert. Review-Format pro Schritt bleibt unverändert.
+- **Done when:** ein Plan unter `.agent/plan.md` und einer unter `.agent-plan.md` laufen beide mit `baton next`; `.agent/ROADMAP.md` wird vor `docs/ROADMAP.md` gefunden; `[c]`/`[!]` führen zu einem `needs-human`-Stopp; ein Plan mit und ohne `Risk` ist gültig; der PR-Body enthält die Abschnitte aus `PR-FORMAT.md`; eine Datei außerhalb von **Changes** erzeugt eine Warnung; jeder Fall hat einen Test mit Fake-Adaptern
+- **Depends on:** M15
+- **Size:** M, ~8 commits
+
 ### M14 [ ] Selbstheilung
 - **Goal:** `baton auto` repariert typische Fehler selbst, statt zu stoppen.
-- **Includes:** CI-Fix-Schleife (max. 2 Runden, Push auf den Meilenstein-Branch, `--no-ci-fix`), `baton adopt <rev>`, schreibgeschützter Repo-Snapshot für den Reviewer (`git archive HEAD` plus Patch in einem Temp-Verzeichnis), Prüfung eines `BATON-ROADMAP-PROBLEM` per `git merge-base --is-ancestor`; ein Agentenlauf mit leerem Diff gilt als Fehlschlag und fällt auf den nächsten Agenten zurück; der `Next:`-Hinweis beim `discarded`-Gate nennt das Wiederöffnen des Schritts in `.agent-plan.md`
+- **Includes:** CI-Fix-Schleife (max. 2 Runden, Push auf den Meilenstein-Branch, `--no-ci-fix`), `baton adopt <rev>`, schreibgeschützter Repo-Snapshot für den Reviewer (`git archive HEAD` plus Patch in einem Temp-Verzeichnis), Prüfung eines `BATON-ROADMAP-PROBLEM` per `git merge-base --is-ancestor`; ein Agentenlauf mit leerem Diff gilt als Fehlschlag und fällt auf den nächsten Agenten zurück; der `Next:`-Hinweis beim `discarded`-Gate nennt das Wiederöffnen des Schritts in der Plan-Datei
 - **Done when:** ein roter CI-Lauf wird in höchstens zwei Runden repariert oder sauber gemeldet; ein leerer Agenten-Diff wird als Fehlschlag gewertet; jeder Fall hat einen Fake-Adapter-Test
-- **Depends on:** M13
+- **Depends on:** M13, M16
 - **Size:** L, ~6 commits
 
 ### M15 [x] Tempo
@@ -174,6 +182,8 @@ Updated: 2026-11-19
 
 ## Changelog
 
+- 2026-12-06: M16 Skill-Sync: baton reads and writes `.agent/plan.md` (legacy `.agent-plan.md` still read) and finds `.agent/ROADMAP.md` first; `[c]`/`[!]` stop with `needs-human`; optional `Risk` field; test-first implement prompt with glossary, ADRs and `notes.md` mirroring; scope warning for files outside Changes; PR body in the `PR-FORMAT.md` layout; `integrations/plan-commits/SKILL.md` synced with the current skill.
+- 2026-12-06: M16 Skill-Sync added before M14 (align with the updated `plan-commits`, `next`, `plan-roadmap` and `next-all` skills); M14 now depends on M16; decision 12 (`Risk` is shown only, `Size` keeps routing).
 - 2026-11-21: M15 Tempo: a Verify timeout stops with exit code 6 and a `Next:` line instead of starting repairs, `Verify-Timeout` in the plan header and per step, every Verify run is journaled and shown by `baton stats`, a Verify that is prose, several commands or a container matrix is rejected or warned about before any agent runs, and the agent prompt says baton runs Verify and CI runs containers.
 - 2026-11-21: M13 Auto-Robustheit: an agent failing without a limit hands over to the next agent (15 minute cooldown), unparsable reviews try the next reviewer, `baton next`/`status` reuse the milestone worktree and every command resolves the main root, git-ignored files named in a step's Changes fail Verify, and every `baton auto` stop has a class (`recoverable`/`needs-human`), one `Next:` line and a `stop` event in `runs.jsonl`.
 - 2026-11-20: `baton audit --jobs N` reviews up to N batches at the same time (one adapter per worker, results recorded in batch order, stops record every finished batch); default `--jobs 1` is unchanged.

@@ -1,4 +1,4 @@
-"""Typed view of ``.agent-plan.md`` in the format of the ``/plan-commits`` and ``/next`` skills."""
+"""Typed view of the plan file (`.agent/plan.md`, legacy `.agent-plan.md`) in the skills format."""
 
 from __future__ import annotations
 
@@ -9,12 +9,34 @@ from typing import Literal, cast
 
 from baton.limits import parse_duration
 
-Status = Literal["open", "pending", "done", "skipped"]
+Status = Literal["open", "pending", "done", "skipped", "coach", "blocked"]
 Tracking = Literal["tracked", "local", "none"]
 
 PLAN_FILENAME = ".agent-plan.md"
+PLAN_PATHS = (".agent/plan.md", PLAN_FILENAME)
+PLAN_FILE = PLAN_PATHS[0]  # where baton writes new plans
+AGENT_DIR = ".agent"  # local agent workspace
+NOTES_FILE = "notes.md"
+GLOSSARY_FILE = "GLOSSARY.md"
+ADR_DIR = "adr"
+
+
+def find_plan(root: Path) -> Path | None:
+    """The plan file in ``root``: ``.agent/plan.md`` first, then the legacy ``.agent-plan.md``."""
+    return next((root / p for p in PLAN_PATHS if (root / p).is_file()), None)
+
+
+def plan_name(root: Path) -> str:
+    """Relative path of the plan file in ``root`` for messages (``PLAN_FILE`` if there is none)."""
+    path = find_plan(root)
+    return path.relative_to(root).as_posix() if path is not None else PLAN_FILE
+
 
 MARKERS: dict[str, Status] = {" ": "open", "~": "pending", "x": "done", "-": "skipped"}
+# ``[c]`` (coach, the user implements it) and ``[!]`` (failed in ``/next-all``) exist in plans only:
+# the roadmap keeps parsing with ``MARKERS``, and baton never writes them (``_MARKER_OF``).
+PLAN_MARKERS: dict[str, Status] = {**MARKERS, "c": "coach", "!": "blocked"}
+UNFINISHED: tuple[Status, ...] = ("open", "pending", "coach", "blocked")
 
 _STEP_RE = re.compile(r"^### (\d+)\. \[(.)\](?: (.*))?$")
 _STEP_LIKE_RE = re.compile(r"^### \d+\.")
@@ -30,6 +52,7 @@ _BULLET_FIELDS = {
     "done when": "done_when",
     "verify": "verify",
     "size": "size",
+    "risk": "risk",
     "verify-timeout": "verify_timeout",
 }
 
@@ -62,6 +85,7 @@ class Step:
     done_when: str = ""
     verify: str = ""
     size: str | None = None
+    risk: str = ""  # ``Risk`` bullet, e.g. ``high – shared parser``; shown only
     verify_timeout: float | None = None  # seconds, from the ``Verify-Timeout`` bullet
     commit: str | None = None  # hash after ``[x] –``
     pending_on: str | None = None  # hash after ``[~] (on …)``
@@ -130,7 +154,7 @@ def _parse_header(lines: list[str]) -> tuple[str, dict[str, str]]:
 
 
 def _parse_step(number: int, marker: str, rest: str, start: int, body: list[str], end: int) -> Step:
-    status = MARKERS[marker]
+    status = PLAN_MARKERS[marker]
     commit = pending_on = None
     m = _PENDING_RE.match(rest) if status == "pending" else None
     if m:
@@ -193,7 +217,7 @@ def parse_plan(text: str) -> Plan:
         line = lines[i]
         if _STEP_LIKE_RE.match(line):
             m = _STEP_RE.match(line)
-            if not m or m[2] not in MARKERS:
+            if not m or m[2] not in PLAN_MARKERS:
                 raise PlanError(f"invalid step heading {line!r}", i + 1)
             headings.append((i, int(m[1]), m[2], m[3] or ""))
 
@@ -263,6 +287,32 @@ _TRANSITIONS: frozenset[tuple[Status, Status]] = frozenset(
 
 def first_open_step(plan: Plan) -> Step | None:
     return next((s for s in plan.steps if s.status == "open"), None)
+
+
+def hand_back_step(plan: Plan) -> Step | None:
+    """The first ``[c]``/``[!]`` step before the first open step (any, if none is open)."""
+    nxt = first_open_step(plan)
+    return next(
+        (
+            s
+            for s in plan.steps
+            if s.status in ("coach", "blocked") and (nxt is None or s.number < nxt.number)
+        ),
+        None,
+    )
+
+
+def hand_back_text(step: Step) -> str:
+    """Why baton stops at a ``[c]``/``[!]`` step, ending in one ``Next:`` line."""
+    if step.status == "coach":
+        return (
+            f"Step {step.number} is marked [c] (coach): you implement it; nothing was started.\n"
+            f"Next: finish and commit step {step.number} yourself, then mark it [x] or run `/next`."
+        )
+    return (
+        f"Step {step.number} is marked [!] (failed in /next-all); nothing was started.\n"
+        f"Next: fix step {step.number} by hand, then set its marker to [ ] or [x]."
+    )
 
 
 def pending_step(plan: Plan) -> Step | None:

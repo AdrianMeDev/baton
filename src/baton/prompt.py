@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 from baton.audit import AuditFinding
-from baton.plan import Plan, Step, Tracking
+from baton.plan import ADR_DIR, AGENT_DIR, GLOSSARY_FILE, Plan, Step, Tracking
 from baton.review import Finding
 from baton.roadmap import (
     DEFAULT_ANSWER,
@@ -42,8 +43,14 @@ Rules:
 - Implement ONLY this step. Do not start, prepare or anticipate any other step.
 - Do not run any git command that changes state (no commit, add, stash, reset, checkout, push).
   The user reviews and commits.
-- Do not edit `.agent-plan.md`; baton maintains it.
+- Do not edit the plan file (`.agent/plan.md` or `.agent-plan.md`); baton maintains it.
+- Work test-first: write the test and see it fail, make it pass with the minimal change, then
+  refactor. If no automated test is possible, say which manual check applies.
 - Include the tests this step asks for and follow the project's existing conventions.
+- Write findings that must survive the session (open points, decisions, surprises) to
+  `.agent/notes.md`, appending one entry per finding in this format, newest last:
+  `## <YYYY-MM-DD> <short title>` followed by the bullets `- **Where:** step n / file:line`,
+  `- **Finding:** ...` and `- **Action:** ...` (or "none").
 - Re-read the files you touch before editing; do not rely on assumptions.
 - If the step cannot be done as written, stop and explain why instead of widening the scope.
 - baton runs the step's Verify command itself after you finish. Do not run that command or
@@ -62,13 +69,32 @@ def step_text(plan_text: str, step: Step) -> str:
     return "\n".join(lines[step.start_line - 1 : step.end_line]).strip()
 
 
-def implement_prompt(plan: Plan, step: Step, text: str) -> str:
-    """Prompt for implementing exactly one plan step; ``text`` is the step's raw plan lines."""
+def _context_rule(root: Path | None) -> str:
+    """A rule naming the glossary and ADRs, only for those that exist under ``root``."""
+    if root is None:
+        return ""
+    found = []
+    if (root / AGENT_DIR / GLOSSARY_FILE).is_file():
+        found.append("`.agent/GLOSSARY.md` (use its terms in code and names)")
+    adr = root / AGENT_DIR / ADR_DIR
+    if adr.is_dir() and any(adr.iterdir()):
+        found.append("the decisions in `.agent/adr/` (do not contradict them)")
+    if not found:
+        return ""
+    return "Project context: read " + " and ".join(found) + ".\n\n"
+
+
+def implement_prompt(plan: Plan, step: Step, text: str, root: Path | None = None) -> str:
+    """Prompt for implementing exactly one plan step; ``text`` is the step's raw plan lines.
+
+    ``root`` is the working tree; when given, existing glossary/ADR files are named.
+    """
     total = len(plan.steps)
     return (
         f"You are implementing step {step.number} of {total} of the plan "
         f'"{plan.title}" in the current repository.\n\n'
         f"{RULES}\n\n"
+        f"{_context_rule(root)}"
         f"Step:\n\n{text}\n"
     )
 
@@ -271,7 +297,7 @@ PLAN_RULES = (
     """\
 Rules:
 - Only plan. Do not edit, create or delete any file and do not run any git command that changes
-  state. baton writes `.agent-plan.md` from your reply.
+  state. baton writes `.agent/plan.md` from your reply.
 - Explore the repository read-only first: the affected code, existing patterns, tests and the
   project's commands (README, pyproject.toml, package.json, CLAUDE.md/AGENTS.md).
 - One step = one commit. Each step has one purpose, is small (ideally under ~200 changed lines
@@ -284,7 +310,8 @@ Rules:
   trailing period, at most 72 characters) and the bullets Why, Changes, Done when, Verify (exactly
   one shell command in backticks that finishes within about 5 minutes, no prose and no second
   command; container matrices and `docker`/`podman` belong to CI, not to Verify)
-  and Size (S, M or L: how hard the step is for an agent).
+  and Size (S, M or L: how hard the step is for an agent). Risk (optional, `<low|medium|high> \u2013
+  <reason>`: how much breaks, and for whom, if the step is wrong) may be added.
 - The milestone's Goal, Includes and Done when are the task and the acceptance criteria. The last
   step's Done when includes the milestone's Done when and the roadmap's Definition of done.
 - Baseline is the project's full check (tests, lint, type check). It must already pass on the base
@@ -313,6 +340,7 @@ Baseline: `<command>`
 - **Changes:** `<path>` – <what>; `<path>` – <what>
 - **Done when:** <checkable criteria>
 - **Verify:** `<command>`
+- **Risk:** <low|medium|high> \u2013 <reason>
 - **Size:** <S|M|L>
 
 ### 2. [ ] <type>(<scope>): <description>

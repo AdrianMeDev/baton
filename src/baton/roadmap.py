@@ -1,4 +1,4 @@
-"""Typed view of ``docs/ROADMAP.md`` in the format of the ``/plan-roadmap`` skill."""
+"""Typed view of the roadmap file in the format of the `/plan-roadmap` skill."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from baton.plan import MARKERS, Status, append_bullet
 
-ROADMAP_PATHS = ("docs/ROADMAP.md", "ROADMAP.md")
+ROADMAP_PATHS = (".agent/ROADMAP.md", "docs/ROADMAP.md", "ROADMAP.md")
 
 _MARKER_OF: dict[Status, str] = {status: marker for marker, status in MARKERS.items()}
 _MILESTONE_RE = re.compile(r"^### (M\d+) \[(.)\](?: (.*))?$")
@@ -147,7 +147,7 @@ def load_roadmap(path: Path) -> Roadmap:
 
 
 def find_roadmap(root: Path) -> Path | None:
-    """``docs/ROADMAP.md``, else ``ROADMAP.md``, below ``root``."""
+    """The first of ``ROADMAP_PATHS`` that exists below ``root``."""
     return next((p for rel in ROADMAP_PATHS if (p := root / rel).is_file()), None)
 
 

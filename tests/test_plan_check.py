@@ -202,3 +202,24 @@ def test_validate_plan_rejects_unusable_and_container_verify():
         text.replace(verify, "- **Verify:** `bash container-matrix.sh`", 1), "M2"
     )
     assert len(matrix) == 1 and "container" in matrix[0]
+
+
+def _with_risk(value: str | None) -> str:
+    text = (FIXTURES / "generated_valid.md").read_text(encoding="utf-8")
+    if value is None:
+        return text
+    return text.replace("- **Size:** M\n", f"- **Risk:** {value}\n- **Size:** M\n", 1)
+
+
+@pytest.mark.parametrize("risk", [None, "low \u2013 docs only", "high - shared parser"])
+def test_risk_is_optional_and_valid_values_pass(risk: str | None):
+    assert validate_plan(_with_risk(risk), "M2") == []
+
+
+@pytest.mark.parametrize(
+    "risk", ["severe \u2013 x", "high", "medium \u2013 ", "high shared parser"]
+)
+def test_malformed_risk_is_an_error(risk: str):
+    assert validate_plan(_with_risk(risk), "M2") == [
+        "step 2: '**Risk:**' must be 'low|medium|high \u2013 <reason>'"
+    ]

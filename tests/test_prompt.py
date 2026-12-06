@@ -128,6 +128,8 @@ def test_plan_prompt_contains_planning_rules():
     assert "One step = one commit" in prompt
     assert "3 to 8 steps" in prompt
     assert "**Size:** <S|M|L>" in prompt
+    assert "**Risk:** <low|medium|high> \u2013 <reason>" in prompt
+    assert "Risk (optional" in prompt
     assert "Do not edit, create or delete any file" in prompt
     assert "git command" in prompt
 
@@ -277,3 +279,25 @@ def test_implement_fix_and_handoff_prompts_carry_the_verify_and_container_rules(
         assert "baton runs the step's Verify command itself" in prompt
         assert "Never run container builds or matrices" in prompt
         assert "`container-matrix.sh`, `docker`, `podman`" in prompt
+
+
+def test_prompt_asks_for_test_first_and_notes():
+    prompt, _ = _build(1)
+    assert "test-first" in prompt
+    assert "see it fail" in prompt or "fail" in prompt
+    assert ".agent/notes.md" in prompt
+    assert "**Where:**" in prompt
+
+
+def test_prompt_names_glossary_and_adr_only_when_they_exist(tmp_path):
+    text = (FIXTURES / "fresh.md").read_text(encoding="utf-8")
+    plan = parse_plan(text)
+    step = plan.steps[0]
+    raw = step_text(text, step)
+    assert "GLOSSARY" not in implement_prompt(plan, step, raw, tmp_path)
+    (tmp_path / ".agent" / "adr").mkdir(parents=True)
+    assert "adr" not in implement_prompt(plan, step, raw, tmp_path)
+    (tmp_path / ".agent" / "GLOSSARY.md").write_text("x", encoding="utf-8")
+    (tmp_path / ".agent" / "adr" / "0001-x.md").write_text("x", encoding="utf-8")
+    prompt = implement_prompt(plan, step, raw, tmp_path)
+    assert ".agent/GLOSSARY.md" in prompt and ".agent/adr/" in prompt

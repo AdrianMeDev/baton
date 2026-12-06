@@ -56,6 +56,11 @@ def isolated_limit_state(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path_factory.mktemp("limits-state")))
 
 
+def write_plan(repo: Path, text: str, rel: str = ".agent/plan.md") -> None:
+    (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+    (repo / rel).write_text(text, encoding="utf-8")
+
+
 def make_repo(path: Path, *, tracked: bool = True, roadmap: str = ROADMAP) -> Path:
     git(path, "init", "-q")
     (path / "docs").mkdir()
@@ -92,7 +97,7 @@ def test_valid_plan_on_first_try(repo: Path):
     assert code == EXIT_OK, out
     assert len(planner.prompts) == 1
     assert "### M1 [ ] Widgets" in planner.prompts[0]
-    plan = parse_plan((repo / ".agent-plan.md").read_text(encoding="utf-8"))
+    plan = parse_plan((repo / ".agent/plan.md").read_text(encoding="utf-8"))
     assert plan.created == "2026-11-19"
     assert plan.base == head(repo)
     assert plan.branch is not None and plan.branch != "(detached)"
@@ -100,9 +105,9 @@ def test_valid_plan_on_first_try(repo: Path):
     assert plan.milestone.tracking == "tracked"
     assert len(plan.steps) == 3
     exclude = (repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
-    assert ".agent-plan.md" in exclude.splitlines()
+    assert ".agent/" in exclude.splitlines()
     assert roadmap_status(repo, "M1") == "open"  # tracked: the first step commits `[~]`
-    assert "Wrote .agent-plan.md" in out
+    assert "Wrote .agent/plan.md" in out
 
 
 def test_invalid_then_valid_retries_with_errors(repo: Path):
@@ -112,7 +117,7 @@ def test_invalid_then_valid_retries_with_errors(repo: Path):
     assert len(planner.prompts) == 2
     assert "step 2: missing '**Verify:**'" in planner.prompts[1]
     assert "Attempt 1: the plan was rejected" in out
-    assert (repo / ".agent-plan.md").is_file()
+    assert (repo / ".agent/plan.md").is_file()
 
 
 def test_invalid_twice_writes_nothing(repo: Path):
@@ -120,25 +125,25 @@ def test_invalid_twice_writes_nothing(repo: Path):
     code, out = plan_in(repo, planner)
     assert code == EXIT_FAILED
     assert len(planner.prompts) == 2
-    assert not (repo / ".agent-plan.md").exists()
+    assert not (repo / ".agent/plan.md").exists()
     assert "No valid plan after 2 attempts" in out
 
 
 def test_invalid_twice_leaves_finished_plan_untouched(repo: Path):
     old = VALID.replace("### 1. [ ]", "### 1. [x] – abc1234").replace("### 2. [ ]", "### 2. [-]")
     old = old.replace("### 3. [ ]", "### 3. [x] – def5678")
-    (repo / ".agent-plan.md").write_text(old, encoding="utf-8")
+    write_plan(repo, old)
     code, _ = plan_in(repo, FakePlanner(INVALID, INVALID))
     assert code == EXIT_FAILED
-    assert (repo / ".agent-plan.md").read_text(encoding="utf-8") == old
+    assert (repo / ".agent/plan.md").read_text(encoding="utf-8") == old
 
 
 def test_finished_plan_is_replaced(repo: Path):
     old = VALID.replace("[ ]", "[-]")
-    (repo / ".agent-plan.md").write_text(old, encoding="utf-8")
+    write_plan(repo, old)
     code, out = plan_in(repo, FakePlanner(VALID))
     assert code == EXIT_OK, out
-    plan = parse_plan((repo / ".agent-plan.md").read_text(encoding="utf-8"))
+    plan = parse_plan((repo / ".agent/plan.md").read_text(encoding="utf-8"))
     assert all(s.status == "open" for s in plan.steps)
 
 
@@ -147,7 +152,7 @@ def test_agent_editing_the_tree_is_rejected(repo: Path):
     code, out = plan_in(repo, planner)
     assert code == EXIT_FAILED
     assert "a.txt" in out
-    assert not (repo / ".agent-plan.md").exists()
+    assert not (repo / ".agent/plan.md").exists()
 
 
 def test_agent_committing_is_rejected(repo: Path):
@@ -159,24 +164,41 @@ def test_agent_committing_is_rejected(repo: Path):
     code, out = plan_in(repo, FakePlanner(VALID, action=commit))
     assert code == EXIT_FAILED
     assert "HEAD moved" in out
-    assert not (repo / ".agent-plan.md").exists()
+    assert not (repo / ".agent/plan.md").exists()
 
 
 def test_agent_writing_the_plan_file_is_rejected_and_restored(repo: Path):
-    planner = FakePlanner(VALID, action=lambda r: (r / ".agent-plan.md").write_text(VALID))
+    planner = FakePlanner(VALID, action=lambda r: write_plan(r, VALID))
+    code, out = plan_in(repo, planner)
+    assert code == EXIT_FAILED
+    assert "changed .agent/plan.md" in out
+    assert not (repo / ".agent/plan.md").exists()
+
+
+def test_agent_writing_the_legacy_plan_file_is_rejected_and_restored(repo: Path):
+    planner = FakePlanner(VALID, action=lambda r: write_plan(r, VALID, ".agent-plan.md"))
     code, out = plan_in(repo, planner)
     assert code == EXIT_FAILED
     assert "changed .agent-plan.md" in out
     assert not (repo / ".agent-plan.md").exists()
 
 
-def test_existing_open_plan_stops(repo: Path):
-    (repo / ".agent-plan.md").write_text(VALID, encoding="utf-8")
+@pytest.mark.parametrize("rel", [".agent/plan.md", ".agent-plan.md"])
+def test_existing_open_plan_stops(repo: Path, rel: str):
+    write_plan(repo, VALID, rel)
     planner = FakePlanner(VALID)
     code, out = plan_in(repo, planner)
     assert code == EXIT_STOPPED
-    assert "open or pending steps" in out
+    assert f"{rel} still has unfinished steps" in out
     assert planner.prompts == []
+
+
+def test_finished_legacy_plan_does_not_block_a_new_plan(repo: Path):
+    write_plan(repo, VALID.replace("[ ]", "[-]"), ".agent-plan.md")
+    code, out = plan_in(repo, FakePlanner(VALID))
+    assert code == EXIT_OK, out
+    assert (repo / ".agent/plan.md").is_file()
+    assert (repo / ".agent-plan.md").is_file()  # never moved or deleted
 
 
 def test_dirty_tree_stops(repo: Path):
@@ -226,7 +248,7 @@ def test_named_milestone_is_planned(tmp_path: Path):
     code, out = plan_in(repo, planner, milestone_id="M2")
     assert code == EXIT_OK, out
     assert "### M2 [ ] Gadgets" in planner.prompts[0]
-    assert parse_plan((repo / ".agent-plan.md").read_text("utf-8")).milestone.id == "M2"
+    assert parse_plan((repo / ".agent/plan.md").read_text("utf-8")).milestone.id == "M2"
 
 
 def test_untracked_roadmap_gets_pending_marker(tmp_path: Path):
@@ -236,7 +258,7 @@ def test_untracked_roadmap_gets_pending_marker(tmp_path: Path):
     assert code == EXIT_OK, out
     assert "not tracked" in planner.prompts[0]
     assert roadmap_status(repo, "M1") == "pending"
-    plan = parse_plan((repo / ".agent-plan.md").read_text(encoding="utf-8"))
+    plan = parse_plan((repo / ".agent/plan.md").read_text(encoding="utf-8"))
     assert plan.milestone.tracking == "local"
 
 
@@ -270,7 +292,7 @@ def test_exhausted_route_writes_nothing(repo: Path, monkeypatch):
     code = run_plan(repo, routed(("only",), out, LimitStore()), out, today="2026-11-19")
     assert code == EXIT_EXHAUSTED
     assert "No plan was written" in out.getvalue()
-    assert not (repo / ".agent-plan.md").exists()
+    assert not (repo / ".agent/plan.md").exists()
 
 
 PLAN_CONFIG = """[agents.small]
@@ -305,8 +327,8 @@ def test_dry_run_prints_milestone_command_and_prompt(repo: Path, config: Path):
     assert "Tier M, agent small (claude)" in out  # tier from the milestone's Size
     assert "small-claude" in out
     assert "### M1 [ ] Widgets" in out
-    assert not (repo / ".agent-plan.md").exists()
-    assert "agent-plan" not in (repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+    assert not (repo / ".agent/plan.md").exists()
+    assert ".agent" not in (repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
 
 
 def test_dry_run_tier_and_milestone_override(tmp_path: Path, config: Path):
@@ -325,7 +347,7 @@ def test_missing_route_exits_with_clear_message(repo: Path, tmp_path_factory):
         code, out = plan_command(repo, config, dry_run=dry_run)
         assert code == EXIT_FAILED
         assert "configure [routes.plan_commits] M" in out
-    assert not (repo / ".agent-plan.md").exists()
+    assert not (repo / ".agent/plan.md").exists()
 
 
 def test_unknown_agent_exits_with_clear_message(repo: Path, config: Path):
@@ -340,7 +362,7 @@ def test_command_routes_and_writes_the_plan(repo: Path, config: Path, monkeypatc
     code, out = plan_command(repo, config)
     assert code == EXIT_OK, out
     assert "Tier M, agent small (claude)" in out
-    assert parse_plan((repo / ".agent-plan.md").read_text("utf-8")).milestone.id == "M1"
+    assert parse_plan((repo / ".agent/plan.md").read_text("utf-8")).milestone.id == "M1"
 
 
 def test_planner_roadmap_problem_stops_and_writes_nothing(repo: Path):
@@ -349,7 +371,7 @@ def test_planner_roadmap_problem_stops_and_writes_nothing(repo: Path):
     assert code == EXIT_ROADMAP_PROBLEM
     assert "M1 depends on a missing API" in out
     assert len(planner.prompts) == 1  # no retry
-    assert not (repo / ".agent-plan.md").exists()
+    assert not (repo / ".agent/plan.md").exists()
 
 
 def test_roles_request_read_only_adapters(repo: Path, monkeypatch):
@@ -382,7 +404,7 @@ def test_plan_over_another_roadmap_file_leaves_the_default_alone(repo: Path):
     assert code == EXIT_OK, out
     assert "### M1 [ ] Audit: Widgets" in planner.prompts[0]
     assert "(docs/AUDIT.md, tracked)" in planner.prompts[0]
-    plan = parse_plan((repo / ".agent-plan.md").read_text(encoding="utf-8"))
+    plan = parse_plan((repo / ".agent/plan.md").read_text(encoding="utf-8"))
     assert plan.milestone.roadmap == "docs/AUDIT.md"
     assert (repo / "docs" / "ROADMAP.md").read_text(encoding="utf-8") == ROADMAP
 
@@ -393,7 +415,7 @@ def test_plan_with_a_missing_or_escaping_roadmap_stops(repo: Path):
     assert code == EXIT_STOPPED and "No docs/NOPE.md" in out
     code, out = plan_in(repo, planner, roadmap="../ROADMAP.md")
     assert code == EXIT_FAILED and "relative path within the checkout" in out
-    assert planner.prompts == [] and not (repo / ".agent-plan.md").exists()
+    assert planner.prompts == [] and not (repo / ".agent/plan.md").exists()
 
 
 def test_container_matrix_verify_is_retried_with_the_error(repo: Path):

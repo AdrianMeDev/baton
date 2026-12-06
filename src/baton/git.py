@@ -12,9 +12,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
-from baton.plan import Plan
+from baton.plan import PLAN_FILENAME, Plan
 
-PLAN_FILENAME = ".agent-plan.md"
+AGENT_DIR = ".agent/"
+DEFAULT_IGNORE = (PLAN_FILENAME, AGENT_DIR)
+
+
+def is_ignored(path: str, ignore: tuple[str, ...] = DEFAULT_IGNORE) -> bool:
+    """Whether ``path`` equals an ``ignore`` entry or lies below one that ends with ``/``."""
+    return any(path == i or (i.endswith("/") and path.startswith(i)) for i in ignore)
 
 
 class GitError(RuntimeError):
@@ -74,7 +80,7 @@ def head(repo: Path, *, short: bool = True) -> str:
         raise GitError(f"repository has no commits yet: {repo}") from exc
 
 
-def dirty_paths(repo: Path, ignore: tuple[str, ...] = (PLAN_FILENAME,)) -> list[str]:
+def dirty_paths(repo: Path, ignore: tuple[str, ...] = DEFAULT_IGNORE) -> list[str]:
     """Paths with uncommitted changes (staged, unstaged, untracked), minus ``ignore``.
 
     Paths are relative to the repository root, as printed by ``git status``.
@@ -93,7 +99,7 @@ def dirty_paths(repo: Path, ignore: tuple[str, ...] = (PLAN_FILENAME,)) -> list[
         paths.append(entry[3:])
         if entry[0] in "RC":  # the next entry is the rename/copy source
             i += 1
-    return [p for p in paths if p not in ignore]
+    return [p for p in paths if not is_ignored(p, ignore)]
 
 
 def handoff_context(repo: Path) -> str:
@@ -141,7 +147,7 @@ def ignored_paths(repo: Path, paths: list[str]) -> list[str]:
     return proc.stdout.splitlines()
 
 
-def ensure_excluded(repo: Path, pattern: str = PLAN_FILENAME) -> bool:
+def ensure_excluded(repo: Path, pattern: str = AGENT_DIR) -> bool:
     """Append ``pattern`` to ``.git/info/exclude`` unless listed; True if the file changed."""
     exclude = Path(_git(repo, "rev-parse", "--git-path", "info/exclude").strip())
     if not exclude.is_absolute():
@@ -195,7 +201,7 @@ def switch_branch(repo: Path, branch: str, *, create: bool = False) -> None:
         _git(repo, "switch", branch)
 
 
-def commit_all(repo: Path, message: str, ignore: tuple[str, ...] = (PLAN_FILENAME,)) -> str:
+def commit_all(repo: Path, message: str, ignore: tuple[str, ...] = DEFAULT_IGNORE) -> str:
     """Stage everything except ``ignore``, commit with ``message``, return the short hash.
 
     Hooks run normally. Raises ``GitError`` when there is nothing to commit or git rejects it.
@@ -206,7 +212,7 @@ def commit_all(repo: Path, message: str, ignore: tuple[str, ...] = (PLAN_FILENAM
     _git(repo, "add", "-A", "--", ".")
     # Unstage the ignored paths again, including ones the user staged earlier.
     for path in ignore:
-        if path in _git(repo, "diff", "--cached", "--name-only", "-z", "--", path).split("\0"):
+        if any(_git(repo, "diff", "--cached", "--name-only", "-z", "--", path).split("\0")):
             _git(repo, "reset", "-q", "--", path)
     if not _git(repo, "diff", "--cached", "--name-only").strip():
         raise GitError(f"nothing to commit in {repo}")
