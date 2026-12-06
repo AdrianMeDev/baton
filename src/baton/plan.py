@@ -49,6 +49,7 @@ _BULLET_FIELDS = {
     "done when": "done_when",
     "verify": "verify",
     "size": "size",
+    "risk": "risk",
     "verify-timeout": "verify_timeout",
 }
 
@@ -81,6 +82,7 @@ class Step:
     done_when: str = ""
     verify: str = ""
     size: str | None = None
+    risk: str = ""  # ``Risk`` bullet, e.g. ``high – shared parser``; shown only
     verify_timeout: float | None = None  # seconds, from the ``Verify-Timeout`` bullet
     commit: str | None = None  # hash after ``[x] –``
     pending_on: str | None = None  # hash after ``[~] (on …)``

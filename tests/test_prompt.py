@@ -128,6 +128,8 @@ def test_plan_prompt_contains_planning_rules():
     assert "One step = one commit" in prompt
     assert "3 to 8 steps" in prompt
     assert "**Size:** <S|M|L>" in prompt
+    assert "**Risk:** <low|medium|high> \u2013 <reason>" in prompt
+    assert "Risk (optional" in prompt
     assert "Do not edit, create or delete any file" in prompt
     assert "git command" in prompt
 

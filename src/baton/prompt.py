@@ -284,7 +284,8 @@ Rules:
   trailing period, at most 72 characters) and the bullets Why, Changes, Done when, Verify (exactly
   one shell command in backticks that finishes within about 5 minutes, no prose and no second
   command; container matrices and `docker`/`podman` belong to CI, not to Verify)
-  and Size (S, M or L: how hard the step is for an agent).
+  and Size (S, M or L: how hard the step is for an agent). Risk (optional, `<low|medium|high> \u2013
+  <reason>`: how much breaks, and for whom, if the step is wrong) may be added.
 - The milestone's Goal, Includes and Done when are the task and the acceptance criteria. The last
   step's Done when includes the milestone's Done when and the roadmap's Definition of done.
 - Baseline is the project's full check (tests, lint, type check). It must already pass on the base
@@ -313,6 +314,7 @@ Baseline: `<command>`
 - **Changes:** `<path>` – <what>; `<path>` – <what>
 - **Done when:** <checkable criteria>
 - **Verify:** `<command>`
+- **Risk:** <low|medium|high> \u2013 <reason>
 - **Size:** <S|M|L>
 
 ### 2. [ ] <type>(<scope>): <description>

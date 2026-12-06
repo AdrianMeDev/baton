@@ -250,3 +250,14 @@ def test_coach_and_blocked_steps_are_shown(repo: Path) -> None:
     code, out = status(repo)
     assert code == 0
     assert "[c] 2/3 feat: second (S)" in out and "[!] 3/3 feat: third" in out
+
+
+def test_risk_is_shown_next_to_size(repo: Path) -> None:
+    plan = PLAN.replace("{marker}", "[ ]").replace(
+        "- **Size:** S", "- **Risk:** high \u2013 shared parser\n- **Size:** S"
+    )
+    (repo / ".agent").mkdir()
+    (repo / ".agent" / "plan.md").write_text(plan)
+    _, out = status(repo)
+    assert "[ ] 2/3 feat: second (S, risk high)" in out
+    assert "[ ] 3/3 feat: third\n" in out

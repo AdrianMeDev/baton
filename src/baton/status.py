@@ -50,7 +50,10 @@ def _milestone_line(plan: Plan, root: Path) -> str:
 
 
 def _step_line(step: Step, total: int) -> str:
-    size = f" ({step.size})" if step.size else ""
+    parts = [step.size] if step.size else []
+    if step.risk:
+        parts.append(f"risk {step.risk.split()[0]}")
+    size = f" ({', '.join(parts)})" if parts else ""
     return f"  {SYMBOLS[step.status]} {step.number}/{total} {step.message}{size}"
 
 

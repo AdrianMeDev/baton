@@ -528,6 +528,8 @@ def _run_next(
             return EXIT_STOPPED
 
         say(out, f"Step {step.number}/{len(plan.steps)}: {step.message}")
+        if step.risk:
+            say(out, f"Risk: {step.risk}")
         if commit and not _enter_branch(repo, plan, out):
             return EXIT_STOPPED
         if commit and not _clean(step.verify):

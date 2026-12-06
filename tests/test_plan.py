@@ -56,6 +56,16 @@ def test_size_continuation_and_unknown_bullets():
     assert plan.steps[2].changes == "`a.py`,\n`b.py`"
 
 
+def test_risk_bullet_is_parsed_and_optional():
+    text = (FIXTURES / "generated_valid.md").read_text(encoding="utf-8")
+    text = text.replace(
+        "- **Size:** S\n", "- **Risk:** high \u2013 shared parser\n- **Size:** S\n", 1
+    )
+    plan = parse_plan(text)
+    assert [s.risk for s in plan.steps] == ["high \u2013 shared parser", "", ""]
+    assert plan.steps[0].size == "S"
+
+
 def test_line_spans():
     text = (FIXTURES / "mixed.md").read_text().splitlines()
     for step in load_plan(FIXTURES / "mixed.md").steps:
